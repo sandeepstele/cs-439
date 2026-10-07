@@ -1,0 +1,35 @@
+/*
+ * Shell over IPC (from Nordic's radio_test) plus a flash layout for the
+ * scan log: 96 KB code, 160 KB log. CONFIG_USE_DT_CODE_PARTITION makes the
+ * linker enforce the 96 KB, so code can never grow into the log.
+ */
+
+/ {
+	chosen {
+		zephyr,shell-ipc = &ipc0;
+		zephyr,code-partition = &code_partition;
+	};
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+&flash1 {
+	/delete-node/ partitions;
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		code_partition: partition@0 {
+			label = "code";
+			reg = <0x00000000 0x18000>;
+		};
+		log_partition: partition@18000 {
+			label = "scanlog";
+			reg = <0x00018000 0x28000>;
+		};
+	};
+};

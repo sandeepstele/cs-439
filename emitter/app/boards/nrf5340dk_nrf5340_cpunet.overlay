@@ -1,0 +1,43 @@
+/*
+ * Copyright (c) 2022 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+ */
+
+/ {
+	chosen {
+		zephyr,shell-ipc = &ipc0;
+	};
+};
+
+&uart0 {
+	status = "disabled";
+};
+
+/* Backscatter Bench: last 2 KB flash page holds the saved auto-cycle
+ * settings. CONFIG_USE_DT_CODE_PARTITION makes the linker keep code out of it.
+ */
+/ {
+	chosen {
+		zephyr,code-partition = &code_partition;
+	};
+};
+
+&flash1 {
+	/delete-node/ partitions;
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		code_partition: partition@0 {
+			label = "code";
+			reg = <0x00000000 0x3f800>;
+		};
+		cfg_partition: partition@3f800 {
+			label = "bench-cfg";
+			reg = <0x0003f800 0x800>;
+		};
+	};
+};
