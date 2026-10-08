@@ -1,0 +1,29 @@
+/*
+ * nRF52840 DK: 1 MB flash. 864 KB code, 160 KB scan log at the top.
+ * CONFIG_USE_DT_CODE_PARTITION makes the linker keep code out of the log.
+ */
+
+/ {
+	chosen {
+		zephyr,code-partition = &code_partition;
+	};
+};
+
+&flash0 {
+	/delete-node/ partitions;
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		code_partition: partition@0 {
+			label = "code";
+			reg = <0x00000000 0xd8000>;
+		};
+		log_partition: partition@d8000 {
+			label = "scanlog";
+			reg = <0x000d8000 0x28000>;
+		};
+	};
+};

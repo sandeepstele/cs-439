@@ -1,0 +1,29 @@
+/*
+ * nRF52840 DK: the last 4 KB flash page holds the saved schedule.
+ * CONFIG_USE_DT_CODE_PARTITION makes the linker keep code out of it.
+ */
+
+/ {
+	chosen {
+		zephyr,code-partition = &code_partition;
+	};
+};
+
+&flash0 {
+	/delete-node/ partitions;
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		code_partition: partition@0 {
+			label = "code";
+			reg = <0x00000000 0xff000>;
+		};
+		cfg_partition: partition@ff000 {
+			label = "bench-cfg";
+			reg = <0x000ff000 0x1000>;
+		};
+	};
+};
