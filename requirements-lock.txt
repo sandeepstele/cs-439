@@ -1,0 +1,4 @@
+# Environment used for the 2026-10-15 validation (Python 3.14, macOS arm64).
+numpy==2.5.4
+pyserial==3.5
+scipy==1.18.1
