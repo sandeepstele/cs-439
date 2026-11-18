@@ -1,0 +1,2398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backscatter Bench</title>
+<style>
+:root {
+  --bg:#f3f4f6; --panel:#ffffff; --ink:#16191d; --muted:#626b75; --line:#d7dbe0; --soft:#eceff2;
+  --accent:#2563eb; --accent-ink:#ffffff; --good:#15803d; --bad:#c02626; --warn:#b45309;
+  --grid:#e6e9ed; --peak:#c3d6f8; --avg:#1d4ed8; --hold:#dc2626; --base:#6b7280;
+  --on:#ea580c; --off:#0d9488; --mark:#7c3aed;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:#0c0f13; --panel:#13171d; --ink:#e3e7ec; --muted:#8e98a3; --line:#262d36; --soft:#1a1f26;
+    --accent:#3b82f6; --accent-ink:#ffffff; --good:#4ade80; --bad:#f87171; --warn:#fbbf24;
+    --grid:#1f262e; --peak:#22406f; --avg:#7ab0ff; --hold:#f87171; --base:#9ca3af;
+    --on:#fb923c; --off:#2dd4bf; --mark:#b8a7f5;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:#0c0f13; --panel:#13171d; --ink:#e3e7ec; --muted:#8e98a3; --line:#262d36; --soft:#1a1f26;
+  --accent:#3b82f6; --accent-ink:#ffffff; --good:#4ade80; --bad:#f87171; --warn:#fbbf24;
+  --grid:#1f262e; --peak:#22406f; --avg:#7ab0ff; --hold:#f87171; --base:#9ca3af;
+  --on:#fb923c; --off:#2dd4bf; --mark:#b8a7f5;
+}
+* { box-sizing:border-box; }
+html, body { background:var(--bg); }
+body { margin:0; color:var(--ink); font:13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+button, input, select { font:inherit; }
+:focus-visible { outline:1px solid var(--accent); outline-offset:1px; }
+.num, td, .kv > :nth-child(even), #sweepMeta, #wStats, #statusText { font-variant-numeric:tabular-nums; }
+.mono { font-family:var(--mono); font-size:12px; }
+
+/* header */
+header { position:sticky; top:0; z-index:10; background:var(--panel); border-bottom:1px solid var(--line);
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 20px; padding:8px 16px; }
+header h1 { font-size:14px; font-weight:600; margin:0; letter-spacing:.01em; }
+.conn { display:flex; align-items:center; gap:8px; }
+.conn .name { font-weight:600; }
+.conn .state { color:var(--muted); font-family:var(--mono); font-size:12px; min-width:150px; }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--line); flex:none; }
+.dot.ok { background:var(--good); }
+.spacer { flex:1; }
+
+/* status line */
+#status { display:flex; align-items:center; gap:8px; padding:4px 16px; min-height:26px; font-size:12px;
+  border-bottom:1px solid var(--line); background:var(--bg); }
+#status.info { color:var(--muted); } #status.ok { color:var(--good); } #status.err { color:var(--bad); } #status.warn { color:var(--warn); }
+.spin { width:9px; height:9px; border:1.5px solid var(--line); border-top-color:var(--accent); border-radius:50%;
+  animation:spin .8s linear infinite; display:none; }
+.busy .spin { display:inline-block; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+/* layout */
+main { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:12px; padding:12px 16px 32px; max-width:1500px; margin:0 auto; }
+@media (max-width:1050px) { main { grid-template-columns:minmax(0,1fr); } }
+.pane { background:var(--panel); border:1px solid var(--line); border-radius:3px; padding:10px 12px 12px; margin-bottom:12px; }
+.pane h2 { font-size:12px; font-weight:600; color:var(--muted); margin:-2px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+.pane h3 { font-size:12px; font-weight:600; color:var(--muted); margin:14px 0 6px; }
+#start { color:var(--muted); padding:8px 12px; border:1px dashed var(--line); border-radius:3px; margin-bottom:12px; }
+
+/* tabs */
+.tabs { display:flex; gap:0; border-bottom:1px solid var(--line); margin:-10px -12px 10px; padding:0 8px; overflow-x:auto; }
+.tab { background:none; border:none; border-bottom:2px solid transparent; padding:8px 10px; color:var(--muted);
+  cursor:pointer; white-space:nowrap; }
+.tab[aria-selected="true"] { color:var(--ink); border-bottom-color:var(--accent); }
+.panel[hidden], [data-emode][hidden] { display:none; }
+
+/* controls */
+.row { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:flex-end; margin:6px 0; }
+.field { display:inline-flex; flex-direction:column; gap:2px; font-size:11px; color:var(--muted); }
+.field input, .field select { width:86px; }
+input[type=number], input[type=text], select { padding:4px 6px; border:1px solid var(--line); border-radius:2px;
+  background:var(--bg); color:var(--ink); font-size:12px; font-family:var(--mono); }
+input[type=text] { width:120px; }
+select { font-family:inherit; }
+button { padding:4px 10px; border:1px solid var(--line); border-radius:2px; background:var(--soft); color:var(--ink);
+  font-size:12px; cursor:pointer; white-space:nowrap; height:26px; }
+button:hover:not(:disabled) { border-color:var(--muted); }
+button.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+button.danger { color:var(--bad); }
+button.ghost { background:none; border-color:transparent; color:var(--muted); }
+button.ghost:hover:not(:disabled) { color:var(--ink); border-color:var(--line); }
+button.small { height:24px; padding:2px 8px; }
+button:disabled { opacity:.4; cursor:not-allowed; }
+button.running { background:var(--bad); border-color:var(--bad); color:#fff; }
+.seg { display:inline-flex; border:1px solid var(--line); border-radius:2px; }
+.seg button { border:none; border-radius:0; background:none; color:var(--muted); height:24px; }
+.seg button + button { border-left:1px solid var(--line); }
+.seg button[aria-pressed="true"] { background:var(--soft); color:var(--ink); box-shadow:inset 0 -2px 0 var(--accent); }
+label.check { display:inline-flex; align-items:center; gap:4px; color:var(--muted); font-size:12px; height:26px; }
+kbd { font:11px var(--mono); padding:0 4px; border:1px solid var(--line); border-radius:2px; color:var(--muted); }
+
+/* charts */
+.chartwrap { position:relative; }
+canvas { width:100%; display:block; }
+#spec { height:360px; } #wf { height:120px; margin-top:4px; } #strip { height:220px; } #abChart { height:280px; }
+#logWf { height:200px; } #pkHist { height:200px; margin-top:8px; }
+#tip { position:absolute; pointer-events:none; background:var(--panel); border:1px solid var(--line); border-radius:2px;
+  padding:5px 7px; font:11px/1.5 var(--mono); display:none; white-space:nowrap; z-index:3; }
+.traces { display:flex; flex-wrap:wrap; gap:2px 14px; margin:2px 0 4px; }
+.traces button { background:none; border:none; height:20px; padding:0; color:var(--ink); font-size:12px; display:inline-flex; align-items:center; gap:6px; }
+.traces button::before { content:""; width:9px; height:9px; border:1px solid var(--c); background:var(--c); border-radius:1px; }
+.traces button[aria-pressed="false"] { color:var(--muted); }
+.traces button[aria-pressed="false"]::before { background:none; }
+.traces .lbl { color:var(--muted); font-size:11px; margin-right:-6px; }
+#mkTable td button { height:20px; padding:0 6px; }
+.meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; font-size:12px; color:var(--muted); margin-top:6px; }
+
+/* tables / readouts */
+table { border-collapse:collapse; width:100%; font-size:12px; }
+th, td { text-align:right; padding:4px 8px; border-bottom:1px solid var(--line); }
+th:first-child, td:first-child { text-align:left; }
+th { color:var(--muted); font-weight:500; font-size:11px; }
+td { font-family:var(--mono); font-size:12px; }
+td:first-child { font-family:inherit; }
+.kv { display:grid; grid-template-columns:1fr auto; gap:3px 12px; font-size:12px; }
+.kv > :nth-child(odd) { color:var(--muted); }
+.kv > :nth-child(even) { font-family:var(--mono); text-align:right; }
+.good { color:var(--good); } .bad { color:var(--bad); } .warn { color:var(--warn); } .muted { color:var(--muted); }
+.note { font-size:12px; color:var(--muted); margin:6px 0; }
+.callout { padding:6px 0; margin:6px 0; font-size:12px; border-top:1px solid var(--line); }
+.callout.good::before, .callout.bad::before, .callout.warn::before { font-family:var(--mono); font-weight:600; margin-right:8px; }
+.callout.good::before { content:"PASS"; color:var(--good); }
+.callout.bad::before { content:"FAIL"; color:var(--bad); }
+.callout.warn::before { content:"WARN"; color:var(--warn); }
+.callout.err::before { content:"ERROR"; color:var(--bad); font-family:var(--mono); font-weight:600; margin-right:8px; }
+pre { max-height:220px; overflow:auto; background:var(--bg); padding:8px; border-radius:2px; font:11px/1.45 var(--mono);
+  margin:6px 0 0; white-space:pre-wrap; border:1px solid var(--line); }
+.progress { height:3px; background:var(--soft); overflow:hidden; margin:6px 0; }
+.progress > div { height:100%; width:0; background:var(--accent); transition:width .2s; }
+.chk-PASS, .chk-FAIL, .chk-INFO { font-family:var(--mono); font-weight:600; }
+#dxTable tbody tr { cursor:pointer; }
+.sensor { border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:8px 0; }
+.sensor-head { display:flex; align-items:flex-end; gap:8px; }
+.sensor-head .btns { margin-left:auto; display:flex; gap:6px; }
+.sensor-big { font-size:34px; font-weight:600; font-family:var(--mono); line-height:1.1; }
+#dxTempChart { height:150px; margin-top:6px; }
+:root { --f1:#c084fc; --f2:#f59e0b; --f3:#22d3ee; --f4:#a3e635; --f5:#f472b6; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --f1:#7c3aed; --f2:#b45309; --f3:#0e7490; --f4:#4d7c0f; --f5:#be185d; } }
+:root[data-theme="light"] { --f1:#7c3aed; --f2:#b45309; --f3:#0e7490; --f4:#4d7c0f; --f5:#be185d; }
+.pkt { margin:10px 0 4px; }
+.pkt-bar { display:flex; height:46px; border:1px solid var(--line); }
+.pkt-seg { position:relative; min-width:3px; border-right:1px solid var(--bg); overflow:hidden; padding:3px 4px;
+  background:color-mix(in srgb, var(--c) 22%, var(--panel)); border-top:3px solid var(--c); font-size:11px; line-height:1.25; }
+.pkt-seg b { display:block; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--ink); }
+.pkt-seg span { font:10px var(--mono); color:var(--muted); white-space:nowrap; }
+.pkt-axis { display:flex; justify-content:space-between; font:10px var(--mono); color:var(--muted); margin-top:2px; }
+.pkt-legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11px; color:var(--muted); margin:4px 0; }
+.pkt-legend i { display:inline-block; width:9px; height:9px; background:var(--c); margin-right:4px; vertical-align:-1px; }
+.bitrow { display:flex; gap:14px; margin:6px 0; flex-wrap:wrap; align-items:flex-start; }
+.bitgrp { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.bitgrp .bits { display:flex; gap:1px; }
+.bit { width:20px; height:22px; display:flex; align-items:center; justify-content:center; font:12px var(--mono);
+  background:color-mix(in srgb, var(--c) 22%, var(--panel)); border-bottom:2px solid var(--c); }
+.bitgrp small { font-size:10px; color:var(--muted); text-align:center; line-height:1.2; max-width:110px; }
+.bytes { display:flex; flex-wrap:wrap; gap:3px; margin:6px 0; }
+.byte { width:38px; border:1px solid var(--line); border-top:3px solid var(--c); text-align:center; font:11px/1.35 var(--mono); padding:1px 0; }
+.byte .on { color:var(--muted); } .byte .de { color:var(--ink); }
+.byte .off { font-size:9px; color:var(--muted); }
+.byte.err { outline:2px solid var(--bad); outline-offset:-1px; } #dxTable tbody tr.sel td { background:var(--soft); }
+.dx-bad { color:var(--bad); font-weight:600; }
+.chk-PASS { color:var(--good); } .chk-FAIL { color:var(--bad); } .chk-INFO { color:var(--muted); }
+
+/* emitter readout */
+.badge { padding:8px 10px; border:1px solid var(--line); border-left:3px solid var(--line); margin-bottom:10px; }
+.badge .big { font:600 14px var(--mono); letter-spacing:.03em; }
+.badge .sub { font:11px var(--mono); color:var(--muted); margin-top:2px; }
+.badge.on { border-left-color:var(--on); }
+.badge.on .big { color:var(--on); }
+
+details summary { cursor:pointer; color:var(--muted); font-size:12px; }
+dialog { border:1px solid var(--line); border-radius:3px; background:var(--panel); color:var(--ink); max-width:460px; padding:16px; }
+dialog::backdrop { background:rgba(0,0,0,.45); }
+dialog h3 { font-size:13px; margin:0 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Backscatter Bench</h1>
+  <div class="conn" id="connScanner">
+    <span class="dot" id="dotScanner"></span><span class="name">Scanner</span><span class="state" id="stScanner">not connected</span>
+    <button class="small primary" id="btnConnScanner">Connect</button>
+  </div>
+  <div class="conn" id="connEmitter">
+    <span class="dot" id="dotEmitter"></span><span class="name">Emitter</span><span class="state" id="stEmitter">not connected</span>
+    <button class="small primary" id="btnConnEmitter">Connect</button>
+  </div>
+  <span class="spacer"></span>
+  <button class="ghost small" id="btnHelp">Help</button>
+  <button class="ghost small" id="btnTheme">Theme</button>
+</header>
+<div id="status" class="info"><span class="spin"></span><span id="statusText">Ready</span></div>
+
+<main>
+<div>
+  <div id="start">Not connected. Use Connect in the header for each board. In the port list choose the J-Link port that carries the shell: the one ending in 5 on an nRF5340 DK, ending in 1 on an nRF52840 DK. <span id="browserNote"></span></div>
+
+  <div class="pane">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="spectrum" aria-selected="true">Spectrum</button>
+      <button class="tab" role="tab" data-tab="ab" aria-selected="false">A/B</button>
+      <button class="tab" role="tab" data-tab="monitor" aria-selected="false">Monitor</button>
+      <button class="tab" role="tab" data-tab="packets" aria-selected="false">Packets</button>
+      <button class="tab" role="tab" data-tab="decode" aria-selected="false">Decode</button>
+      <button class="tab" role="tab" data-tab="temp" aria-selected="false">Temperature</button>
+      <button class="tab" role="tab" data-tab="log" aria-selected="false">Log</button>
+      <button class="tab" role="tab" data-tab="check" aria-selected="false">Bench check</button>
+    </div>
+
+    <!-- Spectrum -->
+    <section class="panel" data-panel="spectrum">
+      <div class="row">
+        <button class="primary" id="btnRun">Run</button>
+        <button id="btnOnce">Single</button>
+        <span class="seg" id="presets">
+          <button data-p="fast" aria-pressed="false">Fast</button>
+          <button data-p="normal" aria-pressed="true">Normal</button>
+          <button data-p="sensitive" aria-pressed="false">Sensitive</button>
+          <button data-p="custom" aria-pressed="false">Custom</button>
+        </span>
+        <span id="customBox" hidden>
+          <label class="field">Dwell (µs)<input type="number" id="dwell" value="2000" min="10" max="100000" step="500"></label>
+          <label class="field">Sweeps/update<input type="number" id="sweeps" value="3" min="1" max="200"></label>
+        </span>
+        <span class="spacer"></span>
+        <label class="field">Start (MHz)<input type="number" id="fFrom" value="2400" min="2400" max="2480"></label>
+        <label class="field">Stop (MHz)<input type="number" id="fTo" value="2480" min="2400" max="2480"></label>
+        <button class="small" id="btnFull">Full</button>
+        <button class="small" id="btnZoom" title="Carrier and observe frequencies, ±6 MHz">Zoom</button>
+      </div>
+      <div class="row">
+        <div class="traces" id="legend">
+          <button data-s="avg" aria-pressed="true" style="--c:var(--avg)">Average</button>
+          <button data-s="peak" aria-pressed="true" style="--c:var(--peak)">Peak</button>
+          <button data-s="hold" aria-pressed="true" style="--c:var(--hold)">Max hold</button>
+          <button data-s="min" aria-pressed="false" style="--c:var(--muted)">Min hold</button>
+          <button data-s="base" aria-pressed="true" style="--c:var(--base)">Reference</button>
+          <button data-s="ab" aria-pressed="true" style="--c:var(--on)">A/B</button>
+          <button data-s="occ" aria-pressed="true" style="--c:var(--off)">Occupancy</button>
+          <button data-s="marks" aria-pressed="true" style="--c:var(--mark)">Markers</button>
+        </div>
+        <span class="spacer"></span>
+        <button class="small" id="btnBase" title="B">Store reference</button>
+        <button class="small" id="btnBaseClear">Clear reference</button>
+        <button class="small" id="btnHold" title="H">Reset max hold</button>
+        <label class="check"><input type="checkbox" id="yAuto"> Auto scale</label>
+      </div>
+      <div class="row">
+        <div class="traces" id="overlays">
+          <span class="lbl">Channel plans</span>
+          <button data-o="ble" aria-pressed="false" style="--c:var(--mark)">BLE</button>
+          <button data-o="wifi" aria-pressed="false" style="--c:var(--on)">Wi-Fi</button>
+          <button data-o="zigbee" aria-pressed="false" style="--c:var(--off)">802.15.4</button>
+        </div>
+        <span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="occOn"> Occupancy above</label>
+        <label class="field" style="flex-direction:row;align-items:center;gap:4px"><input type="number" id="occThr" value="-75" min="-127" max="-10" style="width:64px"> dBm</label>
+        <button class="small" id="btnRec" title="Keep every sweep for export">Record</button>
+        <button class="small ghost" id="btnRecSave" disabled>Save recording</button>
+      </div>
+      <div class="chartwrap" id="specWrap"><canvas id="spec"></canvas><div id="tip"></div></div>
+      <canvas id="wf" title="Average power over time, newest at top"></canvas>
+      <div class="meta"><span id="sweepMeta">No data</span><span class="spacer"></span>
+        <button class="small ghost" id="btnPng">PNG</button><button class="small ghost" id="btnSweepCsv">CSV</button></div>
+      <h3>Markers</h3>
+      <table id="keyTable"><thead><tr><th>Frequency</th><th>Avg (dBm)</th><th>Peak</th><th>Max hold</th><th>Δ ref (dB)</th><th>Occ (%)</th><th></th></tr></thead><tbody></tbody></table>
+      <div class="row">
+        <label class="field">Marker (MHz)<input type="number" id="mkF" value="2440" min="2400" max="2480"></label>
+        <label class="field">Label<input type="text" id="mkName" value="" maxlength="16" placeholder="optional"></label>
+        <button class="small" id="btnMkAdd">Add marker</button>
+        <span class="note">The carrier and observe frequencies are always marked.</span>
+      </div>
+    </section>
+
+    <!-- A/B -->
+    <section class="panel" data-panel="ab" hidden>
+      <p class="note">Alternates the emitter carrier off and on, sweeping in each state. A rise at the observe frequency larger than its neighbours indicates a signal there; a uniform rise is receiver desensitisation.</p>
+      <div class="row">
+        <label class="field">Observe (MHz)<input type="number" id="obsF" value="2402" min="2400" max="2480"></label>
+        <label class="field">Cycles<input type="number" id="abCycles" value="4" min="1" max="50"></label>
+        <label class="field">Sweeps/state<input type="number" id="abSweeps" value="5" min="1" max="100"></label>
+        <label class="field">Dwell (µs)<input type="number" id="abDwell" value="2000" min="10" max="100000" step="500"></label>
+        <button class="primary" id="btnAB">Run</button>
+        <button id="btnABCancel" hidden>Cancel</button>
+      </div>
+      <div class="progress"><div id="abBar"></div></div>
+      <div class="muted" id="abProgress">Requires both boards.</div>
+      <canvas id="abChart"></canvas>
+      <div id="abResult"></div>
+    </section>
+
+    <!-- Monitor -->
+    <section class="panel" data-panel="monitor" hidden>
+      <div class="row">
+        <label class="field">Frequency (MHz)<input type="number" id="wF" value="2402" min="2400" max="2480"></label>
+        <label class="field">Window (ms)<input type="number" id="wMs" value="500" min="10" max="60000" step="100"></label>
+        <button class="primary" id="btnWatch">Start</button>
+        <button id="btnWatchClear">Clear</button>
+        <span class="spacer"></span>
+        <button class="small ghost" id="btnWatchCsv">CSV</button>
+      </div>
+      <canvas id="strip"></canvas>
+      <div class="meta" id="wStats">No data</div>
+    </section>
+
+    <!-- Packets -->
+    <section class="panel" data-panel="packets" hidden>
+      <p class="note">Times every burst above the threshold on one channel (hardware timer, ~2 µs resolution). A repeating packet appears as a narrow cluster at its air time.</p>
+      <div class="row">
+        <label class="field">Frequency (MHz)<input type="number" id="pkF" value="2402" min="2400" max="2480"></label>
+        <label class="field">Window (ms)<input type="number" id="pkMs" value="3000" min="10" max="30000" step="500"></label>
+        <label class="field">Threshold<select id="pkMode" style="width:116px"><option value="rel">dB over floor</option><option value="abs">Absolute dBm</option></select></label>
+        <label class="field">Value<input type="number" id="pkThr" value="10"></label>
+        <label class="field">Expected (µs)<input type="number" id="pkExp" value="208" min="0" max="10000"></label>
+        <label class="field">Tolerance (µs)<input type="number" id="pkTol" value="12" min="1" max="1000"></label>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnPk">Measure</button>
+        <button id="btnPkRef" title="Emitter transmits reference advertisements while the scanner measures">Self-test</button>
+        <button class="small ghost" id="btnPkExp" title="Air time from Project parameters">Use tag air time</button>
+      </div>
+      <div id="pkSummary" class="muted">Requires scanner firmware 1.1 or later.</div>
+      <canvas id="pkHist"></canvas>
+      <details style="margin-top:8px"><summary>Bursts (first 64); histogram x-axis in µs</summary>
+        <table id="pkList"><thead><tr><th>#</th><th>Start (µs)</th><th>Length (µs)</th><th>Peak (dBm)</th></tr></thead><tbody></tbody></table>
+      </details>
+    </section>
+
+    <!-- Decode -->
+    <section class="panel" data-panel="decode" hidden>
+      <p class="note">Captures BLE advertising packets that match the advertising access address, then de-whitens them and checks the CRC here, so damaged packets are kept and shown. Compare with an expected PDU to see which bits are wrong.</p>
+      <div class="row">
+        <label class="field">Channel<select id="dxCh" style="width:104px"><option value="37">37 (2402)</option><option value="38">38 (2426)</option><option value="39">39 (2480)</option></select></label>
+        <label class="field">Window (ms)<input type="number" id="dxMs" value="3000" min="10" max="30000" step="500"></label>
+        <label class="field">Filter (on board)<input type="text" id="dxFilter" placeholder="address or name" title="Applied on the scanner before storing: a 12-digit address (colons or dashes optional), or text in the payload such as a device name. Text is matched exactly, including case."></label>
+        <label class="check"><input type="checkbox" id="dxOkOnly"> CRC OK only</label>
+        <button class="primary" id="btnDx">Capture</button>
+        <button id="btnDxLive" title="Capture again and again until stopped; readings in the tag's name update live">Live</button>
+        <button id="btnDxRef" title="Emitter sends reference advertisements; they must decode with a valid CRC">Self-test</button>
+      </div>
+      <div class="row">
+        <label class="field" style="flex:1">Expected PDU (hex: header + payload)<input type="text" id="dxExp" style="width:100%" placeholder="paste the PDU your tag should send, or select a packet and use it"></label>
+        <button class="small" id="btnDxUse" disabled>Use selected packet</button>
+        <button class="small ghost" id="btnDxCsv" disabled>CSV</button>
+      </div>
+      <div id="dxSummary" class="muted">Requires scanner firmware 1.3 or later.</div>
+      <div id="dxDetail"></div>
+      <table id="dxTable"><thead><tr><th>#</th><th>t (ms)</th><th>RSSI</th><th>CRC</th><th>Type</th><th>Address</th><th style="text-align:left">Content</th><th>Bit errors</th></tr></thead><tbody></tbody></table>
+    </section>
+
+    <!-- Log -->
+    <section class="panel" data-panel="temp" hidden>
+      <p class="note">Live temperature from the backscatter tag. The scanner listens on channel 37 for the tag’s address, C6:05:04:03:02:01, in 3 s windows. Each packet with a valid CRC gives one reading, taken from its Environmental Sensing service data (UUID 0x181A). Needs the emitter’s carrier on and the tag running.</p>
+      <div class="row">
+        <button class="primary" id="btnTemp">Start</button>
+        <span class="muted" id="tempStats">Not started.</span>
+      </div>
+      <div id="dxSensor" class="sensor">
+        <div class="sensor-head">
+          <div><div class="muted">Latest temperature from the tag (valid CRC only)</div>
+            <div class="sensor-big" id="dxTemp">—</div><div class="muted" id="dxTempMeta"></div></div>
+          <div class="btns"><button class="small ghost" id="btnDxTempCsv">CSV</button><button class="small ghost" id="btnDxTempClear">Clear</button></div>
+        </div>
+        <canvas id="dxTempChart"></canvas>
+      </div>
+    </section>
+
+    <section class="panel" data-panel="log" hidden>
+      <div class="row">
+        <button id="btnLogStatus">Refresh</button>
+        <button id="btnLogToggle">Stop recording</button>
+        <button class="primary" id="btnLogDump">Download</button>
+        <button id="btnLogCsv" disabled>CSV</button>
+        <span class="spacer"></span>
+        <button class="danger" id="btnLogErase">Erase</button>
+      </div>
+      <div class="progress"><div id="logBar"></div></div>
+      <div id="logStatus" class="muted">Scanner not connected</div>
+      <p class="note">The scanner logs the full band every 2 s from power-up (952 records, ~32 min). Live measurements run slower while it records.</p>
+      <canvas id="logWf" hidden></canvas>
+      <div id="logResult"></div>
+    </section>
+
+    <!-- Bench check -->
+    <section class="panel" data-panel="check" hidden>
+      <p class="note">Automated verification of both boards (~2 min). The emitter transmits during the run and is switched off at the end. Equivalent to <span class="mono">tools/bench_check.py</span>.</p>
+      <div class="row">
+        <button class="primary" id="btnCheck">Run</button>
+        <label class="check"><input type="checkbox" id="chkQuick"> Skip linearity sweep</label>
+        <span class="spacer"></span>
+        <button class="small" id="btnCheckCopy" disabled>Copy as Markdown</button>
+      </div>
+      <div class="progress"><div id="chkBar"></div></div>
+      <table id="chkTable"><thead><tr><th>Result</th><th>Check</th><th style="text-align:left">Detail</th></tr></thead><tbody></tbody></table>
+    </section>
+  </div>
+</div>
+
+<aside>
+  <div class="pane">
+    <h2>Emitter</h2>
+    <div class="badge" id="eBadge"><div class="big" id="eState">—</div><div class="sub" id="eDetail">not connected</div></div>
+    <div id="eMismatch"></div>
+    <span class="seg" id="eModes">
+      <button data-m="carrier" aria-pressed="true">Carrier</button>
+      <button data-m="mod" aria-pressed="false">Modulated</button>
+      <button data-m="sweep" aria-pressed="false">Sweep</button>
+      <button data-m="auto" aria-pressed="false">Cycle</button>
+      <button data-m="ref" aria-pressed="false">BLE ref</button>
+    </span>
+
+    <div data-emode="carrier">
+      <div class="row">
+        <label class="field">Frequency (MHz)<input type="number" id="eF" value="2410" min="2400" max="2480"></label>
+        <label class="field">Power<select id="ePower"></select></label>
+      </div>
+      <div class="row"><button class="primary" id="btnCarrier" style="flex:1">Carrier on</button></div>
+    </div>
+    <label class="check" title="When idle, the emitter advertises BENCH-EMIT-xxxx once a second so scanners and phones list it by name. Paused while it transmits anything else. Saved on the board."><input type="checkbox" id="eBeacon" checked disabled> Advertise name when idle</label>
+
+    <div data-emode="mod" hidden>
+      <div class="row">
+        <label class="field">Frequency (MHz)<input type="number" id="mF" value="2440" min="2400" max="2480"></label>
+        <label class="field">Power<select id="mPower"></select></label>
+      </div>
+      <div class="row">
+        <label class="field">Mode<select id="mRate" style="width:132px">
+          <option value="ble_1Mbit">BLE 1M</option><option value="ble_2Mbit">BLE 2M</option>
+          <option value="ble_lr125Kbit">BLE Coded 125k</option><option value="ble_lr500Kbit">BLE Coded 500k</option>
+          <option value="nrf_1Mbit">Nordic 1M</option><option value="nrf_2Mbit">Nordic 2M</option>
+          <option value="ieee802154_250Kbit">802.15.4 250k</option></select></label>
+        <label class="field">Pattern<select id="mPat" style="width:112px">
+          <option value="pattern_random">Random</option><option value="pattern_11110000">11110000</option><option value="pattern_11001100">11001100</option></select></label>
+        <label class="field">Duty (%)<input type="number" id="mDuty" value="100" min="1" max="100" style="width:60px"></label>
+      </div>
+      <div class="row"><button class="primary" id="btnMStart">Start</button><button id="btnMStop">Stop</button></div>
+      <p class="note">Continuous packets from radio_test. Duty below 100 % uses its duty-cycled mode (1–90 %). 802.15.4 needs a channel 11–26 frequency (2405 + 5k MHz).</p>
+    </div>
+
+    <div data-emode="sweep" hidden>
+      <div class="row">
+        <label class="field">Start (MHz)<input type="number" id="swFrom" value="2402" min="2400" max="2480"></label>
+        <label class="field">Stop (MHz)<input type="number" id="swTo" value="2480" min="2400" max="2480"></label>
+        <label class="field">Dwell (ms)<input type="number" id="swDwell" value="10" min="1" max="99"></label>
+      </div>
+      <div class="row">
+        <label class="field">Power<select id="swPower"></select></label>
+      </div>
+      <div class="row"><button class="primary" id="btnSwStart">Start</button><button id="btnSwStop">Stop</button></div>
+      <p class="note">Steps an unmodulated carrier across the range, 1 MHz at a time.</p>
+    </div>
+
+    <div data-emode="auto" hidden>
+      <div class="row">
+        <label class="field">On (s)<input type="number" id="aOn" value="10" min="1" max="3600"></label>
+        <label class="field">Off (s)<input type="number" id="aOff" value="10" min="0" max="3600"></label>
+        <label class="field">Duration (min)<input type="number" id="aTotal" value="30" min="1" max="240"></label>
+      </div>
+      <div class="row">
+        <label class="field">Frequency (MHz)<input type="number" id="aF" value="2410" min="2400" max="2480"></label>
+        <label class="field">Power<select id="aPower"></select></label>
+        <label class="check"><input type="checkbox" id="aBoot" checked> Start at power-up</label>
+      </div>
+      <div class="row">
+        <button id="btnASave">Save</button>
+        <button class="primary" id="btnAStart">Start</button>
+        <button id="btnAStop">Stop</button>
+      </div>
+      <p class="note mono" id="aNote">Stored in emitter flash.</p>
+    </div>
+
+    <div data-emode="ref" hidden>
+      <div class="row">
+        <label class="field">Name<input type="text" id="rName" value="BENCH-REF" maxlength="26"></label>
+        <label class="field">Interval (ms)<input type="number" id="rInt" value="100" min="20" max="10240"></label>
+      </div>
+      <div class="row">
+        <label class="field">Power<select id="rPower"></select></label>
+        <label class="field">Duration (s)<input type="number" id="rSecs" value="60" min="1" max="3600"></label>
+      </div>
+      <div class="row">
+        <button class="primary" id="btnRStart">Start</button>
+        <button id="btnRStop">Stop</button>
+      </div>
+      <p class="note">BLE ADV_NONCONN_IND on channel 37 (2402 MHz).</p>
+    </div>
+  </div>
+
+  <details class="pane" id="calcBox">
+    <summary style="font-size:12px;font-weight:600">Backscatter calculator</summary>
+    <p class="note">Subcarrier backscatter: an emitter carrier, a tag switching at the subcarrier rate, and a target channel at carrier ± subcarrier. Optional.</p>
+    <div class="row">
+      <label class="field">Target<select id="pTarget" style="width:118px">
+        <option value="2402">Ch 37, 2402</option><option value="2426">Ch 38, 2426</option><option value="2480">Ch 39, 2480</option></select></label>
+      <label class="field">Subcarrier (MHz)<input type="number" id="pSub" value="8" min="0.5" max="40" step="0.5"></label>
+      <label class="field">Emitter<select id="pSide"><option value="1">Above</option><option value="-1">Below</option></select></label>
+    </div>
+    <div class="row">
+      <label class="field">Pattern clock (MHz)<input type="number" id="pClk" value="80" min="1" max="200"></label>
+      <label class="field">Device name<input type="text" id="pName" value="TAG" maxlength="29"></label>
+    </div>
+    <div class="kv" id="pOut"></div>
+    <div id="pWarn"></div>
+    <div class="row"><button class="small" id="btnApply">Apply carrier + observe</button>
+      <label class="check"><input type="checkbox" id="calcMarks"> Mark target and image</label></div>
+
+    <h3>Link budget</h3>
+    <div class="row">
+      <label class="field">Emitter (dBm)<input type="number" id="lbPtx" value="3" step="1"></label>
+      <label class="field">Emitter–tag (m)<input type="number" id="lbD1" value="0.2" step="0.01" min="0.01"></label>
+      <label class="field">Tag–receiver (m)<input type="number" id="lbD2" value="1" step="0.1" min="0.01"></label>
+    </div>
+    <details>
+      <summary>Gains and losses</summary>
+      <div class="row">
+        <label class="field">Emitter gain (dBi)<input type="number" id="lbGtx" value="2" step="0.5"></label>
+        <label class="field">Tag gain (dBi)<input type="number" id="lbGtag" value="2.15" step="0.05"></label>
+        <label class="field">Receiver gain (dBi)<input type="number" id="lbGrx" value="2" step="0.5"></label>
+      </div>
+      <div class="row">
+        <label class="field">Switch loss (dB)<input type="number" id="lbSw" value="0.7" step="0.1"></label>
+        <label class="field">Breakout loss (dB)<input type="number" id="lbExtra" value="0" step="1"></label>
+        <label class="field">Sensitivity (dBm)<input type="number" id="lbSens" value="-93" step="1"></label>
+      </div>
+    </details>
+    <div class="kv" id="lbOut" style="margin-top:8px"></div>
+    <p class="note">Free-space, both hops; modulation loss taken as 0 dB. Upper bound.</p>
+  </details>
+
+  <div class="pane">
+    <details>
+      <summary>Console</summary>
+      <div class="row"><input type="text" id="rawCmd" placeholder="command" style="flex:1">
+        <button class="small" id="btnRawScan">Scanner</button><button class="small" id="btnRawEmit">Emitter</button></div>
+      <div class="note">Scanner</div><pre id="conScanner"></pre>
+      <div class="note">Emitter</div><pre id="conEmitter"></pre>
+    </details>
+  </div>
+</aside>
+</main>
+
+<dialog id="help">
+  <h3>Connecting</h3>
+  <p class="note">An nRF5340 DK exposes three serial ports with the shell on the one ending in 5; an nRF52840 DK exposes one or two with the shell on the one ending in 1. A port can be held by one program at a time, so keep a single tab open and close it before using the command-line tools. Granted ports reconnect on reload.</p>
+  <h3>Keyboard</h3>
+  <div class="kv">
+    <div>Run / stop</div><div><kbd>Space</kbd></div>
+    <div>Single sweep</div><div><kbd>S</kbd></div>
+    <div>Store reference</div><div><kbd>B</kbd></div>
+    <div>Reset max hold</div><div><kbd>H</kbd></div>
+    <div>Tabs</div><div><kbd>1</kbd>–<kbd>7</kbd></div>
+  </div>
+  <h3>Measurements</h3>
+  <p class="note">RSSI is the radio's uncorrected reading (−RSSISAMPLE). Linear within ±2 dB from −28 to −71 dBm on the reference bench; not a calibrated power meter.</p>
+  <form method="dialog" style="margin-top:12px"><button class="primary">Close</button></form>
+</dialog>
+
+<script>
+"use strict";
+/* ============================================================
+   Pure helpers (no DOM). Exercised by selfTest() and tests/run.mjs.
+   ============================================================ */
+const ANSI_RE = /\x1b\[[0-9;?]*[A-Za-z]/g;
+const PROMPT_RE = /(scanner|radio_test):~\$ ?$/;
+const N_CH = 81;
+
+function stripAnsi(s) { return s.replace(ANSI_RE, ""); }
+
+/* Is `buf` (raw, may contain ANSI) a complete reply to `line`? Returns the reply text or null. */
+function replyComplete(buf, line) {
+  const b = stripAnsi(buf).replace(/\r/g, "");
+  const idx = b.indexOf(line);
+  if (idx < 0) return null;
+  const rest = b.slice(idx + line.length);
+  return rest.includes("\n") && PROMPT_RE.test(rest) ? rest : null;
+}
+
+function roleFromPrompt(text) {
+  return /scanner:~\$/.test(text) ? "scanner" : /radio_test:~\$/.test(text) ? "emitter" : null;
+}
+
+function parseScan(text) {
+  const out = {};
+  for (const k of ["MAX", "AVG"]) {
+    const m = text.match(new RegExp("^" + k + " (\\d+)((?: -?\\d+)+)\\s*$", "m"));
+    if (m) { out.first = +m[1]; out[k] = m[2].trim().split(/\s+/).map(Number); }
+  }
+  if (!out.MAX || !out.AVG) return null;
+  const peak = new Array(N_CH).fill(null), avg = new Array(N_CH).fill(null);
+  out.MAX.forEach((v, i) => { peak[out.first + i] = v; });
+  out.AVG.forEach((v, i) => { avg[out.first + i] = v; });
+  let occ = null, occThr = null;
+  const m = text.match(/^OCC (\d+) (-?\d+)((?: \d+)+)\s*$/m);
+  if (m) {
+    occ = new Array(N_CH).fill(null); occThr = +m[2];
+    m[3].trim().split(/\s+/).forEach((v, i) => { occ[+m[1] + i] = +v; });
+  }
+  return { peak, avg, occ, occThr };
+}
+
+/* Spurious check around a carrier: each channel's on-minus-off rise compared
+   with the median rise in the window, which removes the uniform desense lift. */
+function spurScan(on, off, ech, span = 10, guard = 3) {
+  const cs = [];
+  for (let c = Math.max(0, ech - span); c <= Math.min(80, ech + span); c++)
+    if (Math.abs(c - ech) > guard && on[c] !== null && off[c] !== null) cs.push(c);
+  const rise = c => on[c] - off[c];
+  const sorted = cs.map(rise).sort((a, b) => a - b);
+  const lift = sorted.length ? sorted[sorted.length >> 1] : 0;
+  let worst = -Infinity, wc = null;
+  for (const c of cs) if (rise(c) - lift > worst) { worst = rise(c) - lift; wc = c; }
+  return { lift, worst, wc };
+}
+
+/* Radio register addresses as seen from the core running radio_test. */
+function radioRegs(soc) {
+  return /nrf53/.test(soc || "nrf5340")
+    ? { STATE: 0x41008550, FREQ: 0x41008508, TXPOWER: 0x4100850C, VREQH: 0x41004500 }
+    : { STATE: 0x40001550, FREQ: 0x40001508, TXPOWER: 0x4000150C, VREQH: null };
+}
+
+const pname = d => d >= 0 ? `pos${d}dBm` : `neg${-d}dBm`;
+const NRF53_POWERS = [3, 2, 1, 0, -1, -2, -3, -4, -5, -6, -7, -8, -12, -16, -20, -40];
+const NRF53_REF_POWERS = [0, -1, -2, -3, -4, -5, -6, -7, -8, -12, -16, -20, -40];
+
+/* ---- BLE advertising link layer ----
+   Whitening: 7-bit LFSR x^7 + x^4 + 1, position 0 preset to 1 and positions
+   1-6 to the channel index (MSB first), applied LSB first; XOR, so the same
+   function whitens and de-whitens. CRC-24: polynomial 0x00065B, init
+   0x555555, over header + payload, LSB first; returned in on-air byte order. */
+function bleWhiten(bytes, ch) {
+  const r = [1, (ch >> 5) & 1, (ch >> 4) & 1, (ch >> 3) & 1, (ch >> 2) & 1, (ch >> 1) & 1, ch & 1];
+  return Array.from(bytes, b => {
+    let o = 0;
+    for (let i = 0; i < 8; i++) {
+      const out = r[6];
+      o |= (((b >> i) & 1) ^ out) << i;
+      r[6] = r[5]; r[5] = r[4]; r[4] = r[3] ^ out; r[3] = r[2]; r[2] = r[1]; r[1] = r[0]; r[0] = out;
+    }
+    return o;
+  });
+}
+function bleCrc24(bytes, init = 0x555555) {
+  let rev = 0; for (let i = 0; i < 24; i++) if (init & (1 << i)) rev |= 1 << (23 - i);
+  let state = rev;
+  for (const b of bytes) {
+    let cur = b;
+    for (let j = 0; j < 8; j++) {
+      const nb = (state ^ cur) & 1;
+      cur >>= 1; state >>>= 1;
+      if (nb) { state |= 1 << 23; state ^= 0x5a6000; }
+    }
+  }
+  return [state & 0xff, (state >> 8) & 0xff, (state >> 16) & 0xff];
+}
+const hex2 = b => b.toString(16).padStart(2, "0");
+const toHex = a => Array.from(a, hex2).join("");
+const fromHex = h => (h.replace(/[^0-9a-fA-F]/g, "").match(/../g) || []).map(x => parseInt(x, 16));
+const PDU_TYPES = ["ADV_IND", "ADV_DIRECT_IND", "ADV_NONCONN_IND", "SCAN_REQ", "SCAN_RSP", "CONNECT_IND", "ADV_SCAN_IND", "ADV_EXT_IND"];
+const AD_NAMES = { 0x01: "Flags", 0x02: "UUID16 (part)", 0x03: "UUID16", 0x04: "UUID32 (part)", 0x05: "UUID32", 0x06: "UUID128 (part)",
+  0x07: "UUID128", 0x08: "Short name", 0x09: "Complete name", 0x0A: "TX power", 0x16: "Service data", 0x19: "Appearance", 0xFF: "Manufacturer data" };
+
+function adText(type, v) {
+  const ascii = () => String.fromCharCode(...v).replace(/[^\x20-\x7e]/g, "?");
+  if (type === 0x08 || type === 0x09) return `"${ascii()}"`;
+  if (type === 0x01 && v.length) {
+    const f = ["LE limited", "LE general", "no BR/EDR", "LE+BR/EDR ctrl", "LE+BR/EDR host"].filter((_, i) => v[0] & (1 << i));
+    return `0x${hex2(v[0])} ${f.join(", ")}`;
+  }
+  if (type === 0x0A && v.length) return `${(v[0] << 24) >> 24} dBm`;
+  if ((type === 0x02 || type === 0x03) && v.length >= 2) {
+    const u = []; for (let i = 0; i + 1 < v.length; i += 2) u.push(hex2(v[i + 1]) + hex2(v[i])); return u.join(" ");
+  }
+  if (type === 0xFF && v.length >= 2) return `company 0x${hex2(v[1])}${hex2(v[0])}, ${toHex(v.slice(2))}`;
+  if (type === 0x16 && v.length >= 4 && v[0] === 0x1a && v[1] === 0x18)
+    return `Environmental Sensing (0x181A): ${(((v[3] << 24) | (v[2] << 16)) >> 16) / 100} °C`;
+  if (type === 0x16 && v.length >= 2) return `UUID 0x${hex2(v[1])}${hex2(v[0])}, ${toHex(v.slice(2))}`;
+  return toHex(v);
+}
+
+function parseAd(bytes) {
+  const out = [];
+  for (let i = 0; i < bytes.length;) {
+    const l = bytes[i];
+    if (l === 0) break;
+    if (i + 1 + l > bytes.length) { out.push({ offset: i, bad: true, len: l }); break; }
+    const t = bytes[i + 1], v = bytes.slice(i + 2, i + 1 + l);
+    out.push({ offset: i, len: l, type: t, name: AD_NAMES[t] || `AD 0x${hex2(t)}`, value: v, text: adText(t, v) });
+    i += 1 + l;
+  }
+  return out;
+}
+
+/* raw: on-air bytes after the access address (still whitened). */
+function decodeAdv(raw, ch) {
+  const d = bleWhiten(raw, ch);
+  const type = d[0] & 0x0f, len = d[1];
+  const lenOk = len >= 6 && len <= 37 && 2 + len + 3 <= raw.length;
+  const L = Math.max(0, Math.min(len, raw.length - 5));
+  const pdu = d.slice(0, 2 + L), crcRx = d.slice(2 + L, 5 + L), crcCalc = bleCrc24(pdu);
+  const payload = pdu.slice(2);
+  const addr = payload.slice(0, 6).reverse().map(hex2).join(":");
+  const ad = [0, 2, 4, 6].includes(type) ? parseAd(payload.slice(6)) : [];
+  const nameAd = ad.find(a => a.type === 0x09 || a.type === 0x08);
+  return { type, typeName: PDU_TYPES[type] || `type ${type}`, chsel: (d[0] >> 5) & 1, txadd: (d[0] >> 6) & 1, rxadd: (d[0] >> 7) & 1,
+           len, lenOk, addr, ad, name: nameAd ? nameAd.text.slice(1, -1) : "", pdu, crcRx, crcCalc, clear: d,
+           crcOk: lenOk && crcRx.length === 3 && crcRx.every((b, i) => b === crcCalc[i]) };
+}
+
+/* On-air structure of a decoded advertising packet, in transmission order.
+   Offsets are into header + payload + CRC (the bytes after the access
+   address); the preamble and access address precede them. */
+function advSegments(dec) {
+  const seg = [
+    { name: "Preamble", bits: 8, from: null, color: "--muted", value: "alternating 0/1" },
+    { name: "Access address", bits: 32, from: null, color: "--mark", value: "0x8E89BED6" },
+    { name: "Header", bits: 8, from: 0, to: 1, color: "--avg", value: `${dec.typeName}, TxAdd ${dec.txadd}` },
+    { name: "Length", bits: 8, from: 1, to: 2, color: "--avg", value: `${dec.len} B` },
+  ];
+  if (dec.len >= 6) seg.push({ name: "AdvA", bits: 48, from: 2, to: 8, color: "--off", value: dec.addr });
+  const pal = ["--f1", "--f2", "--f3", "--f4", "--f5"];
+  dec.ad.forEach((a, i) => {
+    const n = a.bad ? Math.max(0, dec.len - 6 - a.offset) : 1 + a.len;
+    seg.push({ name: a.bad ? "AD (truncated)" : a.name, bits: 8 * n, from: 8 + a.offset, to: 8 + a.offset + n,
+               color: pal[i % pal.length], value: a.bad ? `length ${a.len}` : a.text });
+  });
+  const used = seg.reduce((t, x) => t + (x.from === null ? 0 : x.bits), 0) / 8;
+  if (used < 2 + dec.len) seg.push({ name: "Payload", bits: 8 * (2 + dec.len - used), from: used, to: 2 + dec.len, color: "--base", value: "" });
+  seg.push({ name: "CRC", bits: 24, from: 2 + dec.len, to: 5 + dec.len, color: dec.crcOk ? "--good" : "--bad",
+             value: dec.crcOk ? "OK" : "FAIL" });
+  return seg;
+}
+
+/* Field that a byte offset (in header + payload + CRC) belongs to. */
+function advField(dec, off) {
+  if (off === 0) return "header";
+  if (off === 1) return "length";
+  if (off >= 2 + dec.len) return "CRC";
+  if (off < 8) return "AdvA";
+  const a = dec.ad.find(x => off - 8 >= x.offset && off - 8 < x.offset + 1 + x.len);
+  return a ? (a.bad ? "AD (truncated)" : a.name) : "payload";
+}
+
+/* Bit errors of a decoded packet against an expected PDU (header + payload). */
+function advDiff(dec, expected) {
+  const exp = expected.concat(bleCrc24(expected));
+  const got = dec.pdu.concat(dec.crcRx);
+  const n = Math.max(exp.length, got.length);
+  let bits = 0; const fields = {};
+  for (let i = 0; i < n; i++) {
+    const x = (got[i] ?? 0) ^ (exp[i] ?? 0);
+    let c = 0; for (let k = 0; k < 8; k++) c += (x >> k) & 1;
+    if (c) { bits += c; const f = advField(dec, i); fields[f] = (fields[f] || 0) + c; }
+  }
+  return { bits, fields, lengthMatch: exp.length === got.length };
+}
+
+function parseRx(text) {
+  const h = text.match(/RX ch=(\d+) mhz=(\d+) ms=(\d+) count=(\d+) dropped=(\d+)/);
+  if (!h) return null;
+  const seen = text.match(/ seen=(\d+)/);
+  return { ch: +h[1], mhz: +h[2], ms: +h[3], count: +h[4], dropped: +h[5], seen: seen ? +seen[1] : null,
+           pkts: [...text.matchAll(/^P (\d+) (-?\d+) ([0-9a-f]+)\s*$/gm)].map(m => ({ t: +m[1], rssi: +m[2], raw: fromHex(m[3]) })) };
+}
+
+/* Board-side capture filter: an address (with or without colons) or text. */
+function rxFilterArg(f) {
+  f = (f || "").trim();
+  if (!f) return "";
+  const a = f.replace(/[:\-]/g, "");
+  if (/^[0-9a-fA-F]{12}$/.test(a)) return a.toLowerCase();
+  return /^\S{1,31}$/.test(f) ? f : null;   // shell arguments can't contain spaces
+}
+/* The same filter on decoded packets, never stricter than the scanner's rule (it must not hide
+   what the board kept): an address in any spelling rxFilterArg accepts, or the text anywhere in
+   the de-whitened bytes the board searches (8 up to RX_LEN - 3), ignoring case. Damaged packets
+   whose name no longer parses still match. */
+const RX_TEXT_FROM = 8, RX_TEXT_TO = 39;
+/* A reading carried in an advertised name, e.g. "CS439 24.0C" from the tag's
+ * temperature firmware: the number just before a trailing C (°C). */
+function parseReading(name) {
+  const m = /(-?\d+(?:\.\d+)?)\s*°?C$/.exec(String(name || "").trim());
+  return m ? Number(m[1]) : null;
+}
+/* The tag's temperature: Environmental Sensing service data (UUID 0x181A,
+ * signed hundredths of a degree, little endian), or else a reading in the name. */
+function readingFromAdv(dec) {
+  for (const a of dec.ad || []) {
+    const v = a.value;
+    if (a.type === 0x16 && v && v.length >= 4 && v[0] === 0x1a && v[1] === 0x18)
+      return { v: (((v[3] << 24) | (v[2] << 16)) >> 16) / 100, via: "service data 0x181A" };
+  }
+  const n = parseReading(dec.name);
+  return n === null ? null : { v: n, via: "name" };
+}
+
+function dxFilterMatch(dec, f) {
+  f = (f || "").trim().toLowerCase();
+  if (!f) return true;
+  const a = f.replace(/[:\-]/g, "");
+  if (a && dec.addr.replace(/:/g, "").includes(a)) return true;
+  const body = String.fromCharCode(...(dec.clear || []).slice(RX_TEXT_FROM, RX_TEXT_TO)).toLowerCase();
+  return body.includes(f) || dec.name.toLowerCase().includes(f);
+}
+
+/* Channel plans in the 2400-2480 MHz window: centre, width (MHz), label, emphasis. */
+function channelPlan(kind) {
+  if (kind === "ble")
+    return [...Array(40)].map((_, i) => ({
+      mhz: i === 37 ? 2402 : i === 38 ? 2426 : i === 39 ? 2480 : 2404 + 2 * i + (i >= 11 ? 2 : 0),
+      width: 2, label: String(i), major: i >= 37 }));
+  if (kind === "wifi")
+    return [...Array(13)].map((_, i) => ({ mhz: 2412 + 5 * i, width: 20, label: String(i + 1), major: [0, 5, 10].includes(i) }));
+  if (kind === "zigbee")
+    return [...Array(16)].map((_, i) => ({ mhz: 2405 + 5 * i, width: 2, label: String(11 + i), major: (11 + i) % 5 === 0 || i === 0 || i === 15 }));
+  return [];
+}
+
+function parseWatch(text) {
+  const m = text.match(/CH (\d+) (\d+) MHz peak (-?\d+) dBm avg (-?\d+) dBm/);
+  return m ? { ch: +m[1], peak: +m[3], avg: +m[4] } : null;
+}
+
+function parseReg(text) {
+  const m = text.match(/Read value (0x[0-9a-fA-F]+)/);
+  return m ? parseInt(m[1], 16) : null;
+}
+
+function parseLogStatus(text) {
+  const m = text.match(/LOG recording=(\d) session=(\d+) records=(\d+)\/(\d+) period_ms=(\d+)/);
+  return m ? { rec: m[1] === "1", session: +m[2], used: +m[3], cap: +m[4], period: +m[5] } : null;
+}
+
+function parseDump(text) {
+  const recs = [];
+  const re = /^R (\d+) (\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+)\s*$/gm;
+  const dec = h => { const a = []; for (let i = 0; i < h.length; i += 2) a.push(-parseInt(h.substr(i, 2), 16)); return a; };
+  let m;
+  while ((m = re.exec(text))) recs.push({ session: +m[1], t: +m[2], sweeps: +m[3], peak: dec(m[4]), avg: dec(m[5]) });
+  return recs;
+}
+
+function parseInfo(t) {
+  const m = t.match(/INFO role=(\w+) fw=(\S+)/);
+  if (!m) return null;
+  const kv = k => { const x = t.match(new RegExp(`\\b${k}=(\\S+)`)); return x ? x[1] : null; };
+  const list = k => kv(k) ? kv(k).split(",").map(Number) : null;
+  return { role: m[1], fw: m[2], board: kv("board"), soc: kv("soc"), powers: list("powers"), refPowers: list("ref_powers"), beacon: kv("beacon"),
+           features: kv("features") ? kv("features").split(",") : [] };
+}
+
+function parseCfg(t) {
+  const m = t.match(/CFG on_s=(\d+) off_s=(\d+) total_min=(\d+) channel=(\d+) mhz=(\d+) dbm=(-?\d+) at_boot=(\d)/);
+  return m ? { on: +m[1], off: +m[2], total: +m[3], ch: +m[4], mhz: +m[5], dbm: +m[6], boot: m[7] === "1" } : null;
+}
+
+function parseStatus(t) {
+  const m = t.match(/STATUS radio_state=(\d+) auto=(\d) auto_phase=(\w+) auto_left_s=(\d+) ref=(\d) ref_sent=(\d+) ref_errors=(\d+) ref_left_s=(\d+)/);
+  if (!m) return null;
+  const b = t.match(/beacon=(\d) beacon_active=(\d) beacon_sent=(\d+) beacon_name=(\S+)/);
+  return { state: +m[1], auto: m[2] === "1", phase: m[3], autoLeft: +m[4], ref: m[5] === "1",
+           refSent: +m[6], refErrors: +m[7], refLeft: +m[8],
+           beacon: b ? { on: b[1] === "1", active: b[2] === "1", sent: +b[3], name: b[4] } : null };
+}
+
+function parseRef(t) {
+  const m = t.match(/REF name=(\S+) mhz=(\d+) dbm=(-?\d+) interval_ms=(\d+) seconds=(\d+) airtime_us=(\d+)/);
+  return m ? { name: m[1], mhz: +m[2], dbm: +m[3], interval: +m[4], seconds: +m[5], airtime: +m[6] } : null;
+}
+
+function parseBurst(t) {
+  const h = t.match(/BURST ch=(\d+) mhz=(\d+) ms=(\d+) floor=(-?\d+) thr=(-?\d+) samples=(\d+) ns_per_sample=(\d+) count=(\d+) spikes=(\d+)/);
+  if (!h) return null;
+  const r = { ch: +h[1], mhz: +h[2], ms: +h[3], floor: +h[4], thr: +h[5], samples: +h[6], nsPerSample: +h[7], count: +h[8], spikes: +h[9] };
+  let m;
+  if ((m = t.match(/DUR_US min=(\d+) mean=(\d+) max=(\d+)/))) r.dur = { min: +m[1], mean: +m[2], max: +m[3] };
+  if ((m = t.match(/PEAK_DBM max=(-?\d+) mean=(-?\d+)/))) r.peak = { max: +m[1], mean: +m[2] };
+  if ((m = t.match(/GAP_US min=(\d+) mean=(\d+) max=(\d+)/))) r.gap = { min: +m[1], mean: +m[2], max: +m[3] };
+  if ((m = t.match(/^HIST_US (\d+)((?: \d+)+)/m))) { r.binUs = +m[1]; r.hist = m[2].trim().split(/\s+/).map(Number); }
+  if ((m = t.match(/MATCH expect_us=(\d+) tol_us=(\d+) count=(\d+) interval_us=(\d+)/)))
+    r.match = { expect: +m[1], tol: +m[2], count: +m[3], interval: +m[4] };
+  r.list = [...t.matchAll(/^B (\d+) (\d+) (-?\d+)\s*$/gm)].map(x => ({ start: +x[1], len: +x[2], peak: +x[3] }));
+  return r;
+}
+
+/* Same split as tools/scan.py analyse(): "on" = avg at emitCh >= lower quartile + jump. */
+function analyseLog(recs, emitCh = 10, targetCh = 2, jump = 10) {
+  const out = [];
+  const sessions = [...new Set(recs.map(r => r.session))].sort((a, b) => a - b);
+  for (const s of sessions) {
+    const rs = recs.filter(r => r.session === s);
+    const e = rs.map(r => r.avg[emitCh]).sort((a, b) => a - b);
+    const floor = e[Math.floor(e.length / 4)];
+    const isOn = r => r.avg[emitCh] >= floor + jump;
+    const on = rs.filter(isOn), off = rs.filter(r => !isOn(r));
+    const res = { session: s, n: rs.length, dur: (rs[rs.length - 1].t - rs[0].t) / 1000 + 2,
+                  trace: rs.map(r => isOn(r) ? "#" : ".").join("") };
+    if (on.length && off.length) {
+      const mean = (rows, ch) => rows.reduce((a, r) => a + r.avg[ch], 0) / rows.length;
+      res.emitOn = mean(on, emitCh); res.emitOff = mean(off, emitCh);
+      res.tgtOn = mean(on, targetCh); res.tgtOff = mean(off, targetCh);
+      let best = 0, bestRise = -1e9;
+      for (let c = 0; c < N_CH; c++) { const d = mean(on, c) - mean(off, c); if (d > bestRise) { bestRise = d; best = c; } }
+      res.best = best; res.bestRise = bestRise;
+    }
+    out.push(res);
+  }
+  return out;
+}
+
+/* A/B verdict: does the target rise more than its neighbourhood? */
+function abVerdict(on, off, targetCh, emitCh) {
+  const d = ch => on[ch] - off[ch];
+  const neigh = [];
+  for (let c = Math.max(0, targetCh - 6); c <= Math.min(80, targetCh + 6); c++)
+    if (c !== targetCh && Math.abs(c - emitCh) > 3) neigh.push(d(c));
+  neigh.sort((a, b) => a - b);
+  const lift = neigh.length ? neigh[Math.floor(neigh.length / 2)] : 0;
+  const excess = d(targetCh) - lift;
+  return { lift, excess, line: excess > 3, emitRise: d(emitCh), targetFloorOn: on[targetCh] };
+}
+
+function projectCalc(p) {
+  const emitMHz = p.target + p.side * p.sub;
+  const imageMHz = emitMHz + p.side * p.sub;
+  const ticks = p.clk / p.sub;
+  const advData = 3 + 2 + p.name.length;               // flags AD + complete-local-name AD
+  const pdu = 6 + advData;                              // AdvA + AdvData
+  const pktBytes = 1 + 4 + 2 + pdu + 3;                 // preamble, access address, header, PDU, CRC
+  const airUs = pktBytes * 8;                           // 1M PHY
+  const patBytes = airUs * p.clk / 8;
+  const ch = emitMHz - 2400;
+  const warns = [];
+  if (!Number.isInteger(ch) || ch < 0 || ch > 80)
+    warns.push(["bad", `Emitter at ${emitMHz} MHz is outside radio_test's range (2400–2480 MHz). Put the emitter on the other side of the target.`]);
+  if (!Number.isInteger(ticks)) warns.push(["bad", `Clock ÷ subcarrier = ${ticks.toFixed(2)}: must be a whole number of ticks.`]);
+  else if (ticks % 2) warns.push(["bad", `${ticks} ticks per cycle is odd: no symmetric square wave (make_tag_pattern rejects odd ratios).`]);
+  if (p.sub < 8) warns.push(["warn", `Subcarrier below 8 MHz: in simulation 5 MHz failed completely because emitter leakage lands in the receiver's passband.`]);
+  if (advData > 31) warns.push(["bad", `AdvData is ${advData} bytes; legacy advertising allows 31.`]);
+  return { emitMHz, imageMHz, ch, ticks, phaseDeg: 360 / ticks, advData, pktBytes, airUs, patBytes, warns };
+}
+
+/* Same arithmetic as link_budget() in sim/hardware_sweeps.py. */
+function linkBudget(p) {
+  const lam = 3e8 / (p.fMHz * 1e6);
+  const fspl = d => 20 * Math.log10(4 * Math.PI * d / lam);
+  const f1 = fspl(p.d1), f2 = fspl(p.d2);
+  const prx = p.ptx + p.gtx - f1 + p.gtag + 0 - p.sw + p.gtag - f2 + p.grx - p.extra;
+  return { f1, f2, prx, margin: prx - p.sens };
+}
+
+function selfTest() {
+  const ok = (c, m) => { if (!c) throw new Error("self-test failed: " + m); };
+  // Real prompt bytes from the boards: "\x1b[1;32mscanner:~$ \x1b[m"
+  const P = "\x1b[1;32mscanner:~$ \x1b[m";
+  ok(replyComplete("scan 2000 1 0 3\r\nMAX 0 -90\r\n", "scan 2000 1 0 3") === null, "incomplete reply");
+  ok(replyComplete(`scan 2000 1 0 3\r\nMAX 0 -90\r\nAVG 0 -96\r\n${P}`, "scan 2000 1 0 3") !== null, "complete reply");
+  ok(replyComplete(`\r\n${P}`, "") !== null, "empty-line reply");
+  ok(roleFromPrompt("\x1b[1;32mradio_test:~$ \x1b[m") === "emitter" && roleFromPrompt(P) === "scanner", "roleFromPrompt");
+  const s = parseScan("scan 2000 1 0 3\nMAX 0 -90 -40 -88 -91\nAVG 0 -96 -60 -95 -97\nscanner:~$ ");
+  ok(s && s.peak[1] === -40 && s.avg[3] === -97 && s.peak[4] === null, "parseScan");
+  ok(parseWatch("CH 2 2402 MHz peak -26 dBm avg -95 dBm over 1000 ms").avg === -95, "parseWatch");
+  ok(parseReg("Using data width 32\nRead value 0xa\n") === 10, "parseReg");
+  ok(parseLogStatus("LOG recording=1 session=2 records=15/952 period_ms=2000").used === 15, "parseLogStatus");
+  const hx = n => n.toString(16).padStart(2, "0");
+  const rec = (i, on) => `R 3 ${i * 2000} 11 ${hx(40).repeat(81)} ${[...Array(81)].map((_, c) => hx(c === 10 && on ? 50 : 95)).join("")}`;
+  const recs = parseDump([...Array(20)].map((_, i) => rec(i, Math.floor(i / 5) % 2 === 1)).join("\n"));
+  ok(recs.length === 20 && recs[5].avg[10] === -50, "parseDump");
+  const a = analyseLog(recs)[0];
+  ok(a.trace === ".....#####.....#####" && Math.abs(a.emitOn + 50) < 1e-9 && a.best === 10, "analyseLog");
+  const off = new Array(81).fill(-95), on = off.map(v => v + 7); on[10] = -34;
+  ok(!abVerdict(on, off, 2, 10).line && Math.abs(abVerdict(on, off, 2, 10).lift - 7) < 1e-9, "abVerdict flat");
+  on[2] = -70; ok(abVerdict(on, off, 2, 10).line, "abVerdict line");
+  const sc = parseScan("MAX 0 -90 -40\nAVG 0 -96 -60\nOCC 0 -75 3 87\n");
+  ok(sc.occ[1] === 87 && sc.occThr === -75 && sc.occ[2] === null, "parseScan occupancy");
+  const inf = parseInfo('INFO role=emitter fw=1.2.0 board=nrf52840dk/nrf52840 soc=nrf52840 built="x" powers=8,7,0,-40 ref_powers=8,0 features=carrier,sweep');
+  ok(inf.board === "nrf52840dk/nrf52840" && inf.powers[0] === 8 && inf.refPowers.length === 2 && inf.features.includes("sweep"), "parseInfo capabilities");
+  const ble = channelPlan("ble"), wifi = channelPlan("wifi"), zb = channelPlan("zigbee");
+  ok(ble[0].mhz === 2404 && ble[10].mhz === 2424 && ble[11].mhz === 2428 && ble[36].mhz === 2478 &&
+     ble[37].mhz === 2402 && ble[38].mhz === 2426 && ble[39].mhz === 2480, "BLE channel map");
+  // Whitening is an involution and depends on the channel
+  const sample = [0x42, 0x14, 1, 2, 3, 4, 5, 0xc6, 2, 1, 4, 10, 9, 0x42, 0x45, 0x4e, 0x43, 0x48, 0x2d, 0x52, 0x45, 0x46];
+  ok(toHex(bleWhiten(bleWhiten(sample, 37), 37)) === toHex(sample) && toHex(bleWhiten(sample, 37)) !== toHex(bleWhiten(sample, 38)), "whitening");
+  // Round trip: build an on-air packet, decode it, corrupt one bit
+  const air = bleWhiten(sample.concat(bleCrc24(sample)), 37).concat(new Array(42 - sample.length - 3).fill(0x55));
+  const dec = decodeAdv(air, 37);
+  ok(dec.crcOk && dec.typeName === "ADV_NONCONN_IND" && dec.txadd === 1 && dec.name === "BENCH-REF" && dec.addr === "c6:05:04:03:02:01", "decodeAdv");
+  ok(advDiff(dec, sample).bits === 0, "advDiff clean");
+  const sg = advSegments(dec);
+  ok(sg.map(x => x.name).join("|") === "Preamble|Access address|Header|Length|AdvA|Flags|Complete name|CRC" &&
+     sg.reduce((t, x) => t + x.bits, 0) === 8 + 32 + 8 * (sample.length + 3) && sg[sg.length - 1].color === "--good", "advSegments");
+  ok(rxFilterArg("D7:40:9E:56:44:87") === "d7409e564487" && rxFilterArg("BENCH-REF") === "BENCH-REF" && rxFilterArg("a b") === null && rxFilterArg("") === "", "rxFilterArg");
+  const bad = air.slice(); bad[10] ^= 0x04;
+  const dd = decodeAdv(bad, 37); ok(!dd.crcOk && advDiff(dd, sample).bits === 1 && advDiff(dd, sample).fields.Flags === 1, "advDiff one bit in Flags");
+  const off0 = new Array(81).fill(-95), on0 = off0.map(v => v + 6); on0[10] = -30;
+  ok(spurScan(on0, off0, 10).worst < 1, "spurScan flat");
+  on0[4] = -70; ok(spurScan(on0, off0, 10).wc === 4, "spurScan finds a spur");
+  ok(radioRegs("nrf52840").STATE === 0x40001550 && radioRegs("nrf5340").STATE === 0x41008550, "radio register map");
+  ok(wifi[0].mhz === 2412 && wifi[5].mhz === 2437 && wifi[12].mhz === 2472 && zb[0].mhz === 2405 && zb[15].mhz === 2480, "Wi-Fi / 802.15.4 maps");
+  const pc = projectCalc({ target: 2402, sub: 8, side: 1, clk: 80, name: "TAG01" });
+  ok(pc.emitMHz === 2410 && pc.ch === 10 && pc.ticks === 10 && pc.airUs === 208 && pc.patBytes === 2080 && !pc.warns.length, "projectCalc");
+  ok(projectCalc({ target: 2480, sub: 8, side: 1, clk: 80, name: "TAG01" }).warns.length === 1, "range warning");
+  ok(projectCalc({ target: 2402, sub: 8, side: 1, clk: 40, name: "TAG01" }).warns.some(w => /odd/.test(w[1])), "odd ticks");
+  const lb = linkBudget({ fMHz: 2402, ptx: 3, gtx: 2, gtag: 2.15, grx: 2, sw: 0.7, extra: 0, sens: -93, d1: 0.2, d2: 5 });
+  ok(Math.round(lb.margin) === 23 && Math.round(lb.prx) === -70, "linkBudget vs RESULTS.md");
+  // Lines copied from the real firmware 1.1.0 output
+  ok(parseInfo('INFO role=emitter fw=1.1.0 built="Oct  6 2026 21:51:29"').fw === "1.1.0", "parseInfo");
+  ok(parseCfg("CFG on_s=10 off_s=10 total_min=30 channel=10 mhz=2410 dbm=3 at_boot=1").mhz === 2410, "parseCfg");
+  const st = parseStatus("STATUS radio_state=0 auto=0 auto_phase=off auto_left_s=0 ref=1 ref_sent=56 ref_errors=0 ref_left_s=2 uptime_s=15 reset=0x800008");
+  ok(st && st.ref && st.refSent === 56 && !st.auto, "parseStatus");
+  const st2 = parseStatus("STATUS radio_state=0 auto=0 auto_phase=off auto_left_s=0 ref=0 ref_sent=0 ref_errors=0 ref_left_s=0 uptime_s=9 reset=0x800008 beacon=1 beacon_active=1 beacon_sent=5 beacon_name=BENCH-EMIT-4487");
+  ok(st2.beacon && st2.beacon.on && st2.beacon.name === "BENCH-EMIT-4487", "parseStatus beacon");
+  ok(parseRef("REF name=BENCH-REF mhz=2402 dbm=0 interval_ms=50 seconds=20 airtime_us=240").airtime === 240, "parseRef");
+  const br = parseBurst("BURST ch=2 mhz=2402 ms=5000 floor=-90 thr=-40 samples=2491681 ns_per_sample=2006 count=525 spikes=327\n" +
+    "DUR_US min=8 mean=109 max=453\nPEAK_DBM max=-24 mean=-34\nGAP_US min=16 mean=9484 max=58500\n" +
+    "HIST_US 16 1 2 3\nMATCH expect_us=264 tol_us=16 count=111 interval_us=44981\nB 30280 254 -25\nB 34677 247 -29\nEND\n");
+  ok(br && br.count === 525 && br.match.count === 111 && br.list.length === 2 && br.list[0].len === 254 && br.hist.length === 3, "parseBurst");
+  return true;
+}
+
+/* ============================================================
+   Everything below needs a browser.
+   ============================================================ */
+if (typeof window !== "undefined" && window.document) {
+
+const $ = id => document.getElementById(id);
+const num = id => Number($(id).value);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("bench." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("bench." + k, JSON.stringify(v)); } catch (e) {} },
+};
+
+/* ---------- status bar ---------- */
+let busyCount = 0;
+function status(text, kind = "info") { $("status").className = kind + (busyCount ? " busy" : ""); $("statusText").textContent = text; }
+async function busy(text, fn) {
+  busyCount++; status(text);
+  try { return await fn(); } finally { busyCount--; $("status").classList.toggle("busy", busyCount > 0); }
+}
+
+/* ---------- serial shell ---------- */
+const enc = new TextEncoder();
+class Shell {
+  constructor(port) { this.port = port; this.raw = ""; this.pending = null; this.queue = Promise.resolve(); this.alive = false; }
+  async open() {
+    await this.port.open({ baudRate: 115200 });
+    this.writer = this.port.writable.getWriter();
+    this.alive = true;
+    this.readLoop();
+  }
+  async readLoop() {
+    const dec = new TextDecoder();
+    this.reader = this.port.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await this.reader.read();
+        if (done) break;
+        const t = dec.decode(value, { stream: true });
+        this.raw += t;
+        if (this.onText) this.onText(t);
+        this.check();
+      }
+    } catch (e) { /* unplugged */ }
+    this.alive = false;
+    if (this.pending) { clearTimeout(this.pending.timer); this.pending.rej(new Error("board disconnected")); this.pending = null; }
+    if (this.onClose) this.onClose();
+  }
+  check() {
+    if (!this.pending) return;
+    const rest = replyComplete(this.raw, this.pending.line);
+    if (rest !== null) { const p = this.pending; clearTimeout(p.timer); this.pending = null; p.res(rest); }
+  }
+  cmd(line, timeoutMs = 4000) {
+    const run = () => new Promise((res, rej) => {
+      if (!this.alive) return rej(new Error("board not connected"));
+      this.raw = "";
+      this.pending = { line, res, rej, timer: setTimeout(() => { this.pending = null; rej(new Error(`no reply to "${line || "enter"}"`)); }, timeoutMs) };
+      this.writer.write(enc.encode(line + "\r\n")).catch(rej);
+    });
+    const p = this.queue.then(run);
+    this.queue = p.catch(() => {});
+    return p;
+  }
+  async close() {
+    this.alive = false;
+    try { this.reader && await this.reader.cancel(); } catch (e) {}
+    try { this.writer && this.writer.releaseLock(); } catch (e) {}
+    try { await this.port.close(); } catch (e) {}
+  }
+}
+
+const dev = { scanner: null, emitter: null };
+const cap = r => r[0].toUpperCase() + r.slice(1);
+
+function conLog(role, t) {
+  const el = $(role === "scanner" ? "conScanner" : "conEmitter");
+  el.textContent = (el.textContent + stripAnsi(t).replace(/\x1b\[?[0-9;]*/g, "")).slice(-10000);
+  el.scrollTop = el.scrollHeight;
+}
+
+async function attach(port, quiet = false) {
+  const sh = new Shell(port);
+  try { await sh.open(); } catch (e) {
+    if (!quiet) status(`Could not open that port (${e.message}). Is it open in another program?`, "err");
+    return null;
+  }
+  let txt = null;
+  for (let i = 0; i < 2 && txt === null; i++) { try { txt = await sh.cmd("", 1500); } catch (e) {} }
+  const role = txt && roleFromPrompt(txt);
+  if (!role) {
+    await sh.close();
+    if (!quiet) status("No response on that port. Choose the J-Link port ending in 5.", "err");
+    return null;
+  }
+  if (dev[role]) await dev[role].close();
+  dev[role] = sh;
+  sh.onText = t => conLog(role, t);
+  sh.onClose = () => { if (dev[role] === sh) { dev[role] = null; updateConn(); status(`${cap(role)} disconnected`, "warn"); } };
+  try {
+    const t = await sh.cmd("info", 2000);
+    const inf = parseInfo(t);
+    sh.fw = inf ? inf.fw : "1.0";
+    sh.info = inf || { features: [] };
+    if (role === "emitter") { const c = parseCfg(t); if (c) fillAuto(c); }
+  } catch (e) { sh.fw = "1.0"; }
+  updateConn();
+  if (role === "scanner") refreshLog();
+  if (role === "emitter") { setPowerLists(sh.info); pollEmitter(); }
+  return role;
+}
+
+async function connect(expected) {
+  if (dev[expected]) { await dev[expected].close(); dev[expected] = null; updateConn(); status(`${cap(expected)} disconnected`); return; }
+  if (!("serial" in navigator)) { status("This browser has no Web Serial. Open the page in Chrome, Edge or Brave.", "err"); return; }
+  let port;
+  try { port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x1366 }] }); }
+  catch (e) { if (e.name !== "NotFoundError") status(e.message, "err"); return; }
+  const role = await busy("Connecting…", () => attach(port));
+  if (!role) return;
+  status(role === expected ? `${cap(role)} connected` : `That port belongs to the ${role}; connected as ${role}`, role === expected ? "ok" : "warn");
+}
+
+function updateConn() {
+  for (const r of ["scanner", "emitter"]) {
+    const ok = !!(dev[r] && dev[r].alive);
+    $("dot" + cap(r)).className = "dot" + (ok ? " ok" : "");
+    const bd = ok && dev[r].info && dev[r].info.board ? `  ${dev[r].info.board.split("/")[0]}` : "";
+    $("st" + cap(r)).textContent = ok ? `connected  fw ${dev[r].fw || "?"}${bd}` : "not connected";
+    const b = $("btnConn" + cap(r)); b.textContent = ok ? "Disconnect" : "Connect"; b.className = "small" + (ok ? "" : " primary");
+  }
+  const s = !!dev.scanner, e = !!dev.emitter;
+  $("start").hidden = s || e;   // a single board is a valid setup
+  const s11 = s && dev.scanner.fw !== "1.0", e11 = e && dev.emitter.fw !== "1.0";
+  for (const id of ["btnRun", "btnOnce", "btnWatch", "btnLogStatus", "btnLogToggle", "btnLogDump", "btnLogErase", "btnRawScan"]) $(id).disabled = !s;
+  $("btnPk").disabled = !s11 || S.busyRadio;
+  $("btnDx").disabled = !(s && hasFeature("scanner", "rx")) || S.busyRadio;
+  $("btnDxLive").disabled = !(s && hasFeature("scanner", "rx")) || (S.busyRadio && !DX.live);
+  $("btnTemp").disabled = !(s && hasFeature("scanner", "rx")) || (S.busyRadio && !TEMP.live);
+  $("btnDxRef").disabled = !(s && hasFeature("scanner", "rx") && e11) || S.busyRadio;
+  $("btnPkRef").disabled = !(s11 && e11) || S.busyRadio;
+  $("btnCheck").disabled = !(s11 && e11) || S.busyRadio;
+  for (const id of ["btnCarrier", "btnRawEmit"]) $(id).disabled = !e;
+  for (const id of ["btnASave", "btnAStart", "btnAStop", "btnRStart", "btnRStop"]) $(id).disabled = !e11;
+  $("eBeacon").disabled = !hasFeature("emitter", "beacon");
+  $("btnAB").disabled = !(s && e) || S.abRunning || S.busyRadio;
+  if (!e) { $("eState").textContent = "—"; $("eDetail").textContent = "connect the emitter"; $("eBadge").className = "badge"; }
+}
+
+$("btnConnScanner").onclick = () => connect("scanner");
+$("btnConnEmitter").onclick = () => connect("emitter");
+
+/* ---------- state ---------- */
+const S = {
+  peak: null, avg: null, hold: new Array(N_CH).fill(null), base: null, abOn: null, abOff: null,
+  wf: [], running: false, watching: false, abRunning: false, abCancel: false, strip: [], busyRadio: false, pk: null,
+  min: new Array(N_CH).fill(null), occ: null, recording: false, rec: [], emitMode: null,
+  markers: store.get("markers", []),
+  overlays: store.get("overlays", { ble: false, wifi: false, zigbee: false }),
+  emitMHz: 2410, targetMHz: 2402, imageMHz: 2418, hover: null, sweeps: 0, lastMs: 0,
+  show: Object.assign({ peak: true, avg: true, hold: true, min: false, base: true, ab: true, occ: true, marks: true }, store.get("show", {})),
+};
+
+/* ---------- drawing ---------- */
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function fit(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = css("--panel"); g.fillRect(0, 0, r.width, r.height);
+  return { g, w: r.width, h: r.height };
+}
+const FONT = "11px -apple-system, BlinkMacSystemFont, sans-serif";
+
+function yRange(arrays) {
+  if (!$("yAuto").checked) return [-105, -15];
+  let lo = 0, hi = -200;
+  for (const a of arrays) if (a) for (const v of a) if (v !== null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (hi < lo) return [-105, -15];
+  return [Math.floor((lo - 5) / 10) * 10, Math.ceil((hi + 5) / 10) * 10];
+}
+
+/* Generic spectrum plot used by the live chart and the A/B chart. */
+function plotSpectrum(canvas, series, opts = {}) {
+  const { g, w, h } = fit(canvas);
+  const L = 44, R = 10, T = 10, B = 24;
+  const [ylo, yhi] = opts.yr || [-105, -15];
+  const f0 = opts.f0 ?? 0, f1 = opts.f1 ?? 80;
+  const X = ch => L + (ch - f0) / Math.max(1, f1 - f0) * (w - L - R);
+  const Y = db => T + (yhi - clamp(db, ylo, yhi)) / (yhi - ylo) * (h - T - B);
+  g.font = FONT; g.lineWidth = 1;
+  g.strokeStyle = css("--grid"); g.fillStyle = css("--muted");
+  const ystep = (yhi - ylo) > 60 ? 10 : 5;
+  for (let db = Math.ceil(ylo / ystep) * ystep; db <= yhi; db += ystep) {
+    g.beginPath(); g.moveTo(L, Y(db)); g.lineTo(w - R, Y(db)); g.stroke(); g.fillText(db, 6, Y(db) + 4);
+  }
+  const xstep = (f1 - f0) > 40 ? 10 : (f1 - f0) > 16 ? 4 : 2;
+  for (let ch = Math.ceil(f0 / xstep) * xstep; ch <= f1; ch += xstep) {
+    g.beginPath(); g.moveTo(X(ch), T); g.lineTo(X(ch), h - B); g.stroke(); g.fillText(2400 + ch, Math.min(X(ch) - 14, w - R - 28), h - 7);
+  }
+  g.fillText("dBm", 6, T + 2);
+  if (opts.overlays) {
+    const colors = { ble: css("--mark"), wifi: css("--on"), zigbee: css("--off") };
+    let row = 0;
+    for (const kind of ["wifi", "ble", "zigbee"]) {
+      if (!opts.overlays[kind]) continue;
+      const y = T + 30 + 14 * row++, col = colors[kind];
+      g.fillStyle = col; g.strokeStyle = col;
+      for (const c of channelPlan(kind)) {
+        const ch = c.mhz - 2400; if (ch < f0 || ch > f1) continue;
+        if (kind === "wifi") {
+          if (!c.major) continue;
+          g.globalAlpha = 0.05; g.fillRect(X(ch - c.width / 2), T, X(ch + c.width / 2) - X(ch - c.width / 2), h - B - T);
+          g.globalAlpha = 0.9; g.fillRect(X(ch - c.width / 2), y - 1, X(ch + c.width / 2) - X(ch - c.width / 2), 2);
+          g.fillText(`Wi-Fi ${c.label}`, X(ch) - 18, y - 3);
+        } else {
+          g.globalAlpha = c.major ? 0.95 : 0.45;
+          g.fillRect(X(ch) - 1, y - 4, 2, 6);
+          if (c.major) g.fillText(`${kind === "ble" ? "BLE" : "15.4"} ${c.label}`, Math.min(X(ch) + 3, w - 50), y + 1);
+        }
+        g.globalAlpha = 1;
+      }
+    }
+  }
+  if (opts.marks) {
+    g.strokeStyle = css("--mark"); g.fillStyle = css("--mark"); g.setLineDash([3, 3]);
+    let k = 0;
+    for (const [mhz, name] of opts.marks) {
+      const ch = mhz - 2400; if (ch < f0 || ch > f1) continue;
+      g.beginPath(); g.moveTo(X(ch), T); g.lineTo(X(ch), h - B); g.stroke();
+      g.fillText(name, Math.min(X(ch) + 3, w - 60), T + 11 + 12 * (k++ % 3));
+    }
+    g.setLineDash([]);
+  }
+  if (opts.occ) {
+    // Occupancy on a right-hand 0-100 % axis, as a filled step trace.
+    const P = v => T + (1 - v / 100) * (h - T - B);
+    g.fillStyle = css("--off"); g.strokeStyle = css("--off");
+    g.globalAlpha = 0.18;
+    const bw = Math.max(1, (w - L - R) / Math.max(1, f1 - f0 + 1));
+    opts.occ.forEach((v, ch) => { if (v !== null && ch >= f0 && ch <= f1) g.fillRect(X(ch) - bw / 2, P(v), bw, h - B - P(v)); });
+    g.globalAlpha = 1;
+    g.textAlign = "right";
+    for (const v of [0, 50, 100]) g.fillText(`${v}%`, w - 2, P(v) + 4);
+    g.textAlign = "left";
+  }
+  for (const s of series) {
+    if (!s.data) continue;
+    if (s.bars) {
+      g.fillStyle = s.color;
+      const bw = Math.max(1, (w - L - R) / Math.max(1, f1 - f0 + 1) - 1);
+      s.data.forEach((v, ch) => { if (v !== null && ch >= f0 && ch <= f1) g.fillRect(X(ch) - bw / 2, Y(v), bw, Y(ylo) - Y(v)); });
+      continue;
+    }
+    g.strokeStyle = s.color; g.lineWidth = s.width || 1.5; g.setLineDash(s.dash || []); g.beginPath();
+    let pen = false;
+    s.data.forEach((v, ch) => {
+      if (v === null || ch < f0 || ch > f1) { pen = false; return; }
+      pen ? g.lineTo(X(ch), Y(v)) : g.moveTo(X(ch), Y(v)); pen = true;
+    });
+    g.stroke(); g.setLineDash([]);
+  }
+  if (opts.hover !== null && opts.hover !== undefined && opts.hover >= f0 && opts.hover <= f1) {
+    g.strokeStyle = css("--muted"); g.lineWidth = 1; g.beginPath(); g.moveTo(X(opts.hover), T); g.lineTo(X(opts.hover), h - B); g.stroke();
+  }
+  return { X, L, R, w, f0, f1 };
+}
+
+/* [mhz, label, removable index or -1] for the chart and the marker table. */
+function markers() {
+  const m = [[S.emitMHz, "carrier", -1], [S.targetMHz, "observe", -1]];
+  if ($("calcMarks").checked && S.calc) m.push([S.calc.target, "bs target", -1], [S.calc.imageMHz, "bs image", -1]);
+  S.markers.forEach((k, i) => m.push([k.mhz, k.label || "marker", i]));
+  const seen = new Set();
+  return m.filter(([f]) => !seen.has(f) && seen.add(f));
+}
+
+function range() {
+  let a = clamp(num("fFrom"), 2400, 2480) - 2400, b = clamp(num("fTo"), 2400, 2480) - 2400;
+  if (b < a) [a, b] = [b, a];
+  if (b === a) b = Math.min(80, a + 1);
+  return [a, b];
+}
+
+let geom = null;
+function drawSpectrum() {
+  const [f0, f1] = range();
+  const sh = S.show;
+  geom = plotSpectrum($("spec"), [
+    { data: sh.peak ? S.peak : null, color: css("--peak"), bars: true },
+    { data: sh.base ? S.base : null, color: css("--base"), dash: [5, 3] },
+    { data: sh.ab ? S.abOff : null, color: css("--off"), width: 2 },
+    { data: sh.ab ? S.abOn : null, color: css("--on"), width: 2 },
+    { data: sh.hold ? S.hold : null, color: css("--hold"), width: 1.2, dash: [2, 2] },
+    { data: sh.min ? S.min : null, color: css("--muted"), width: 1.2, dash: [1, 3] },
+    { data: sh.avg ? S.avg : null, color: css("--avg"), width: 2 },
+  ], { yr: yRange([S.peak, S.avg, S.hold, S.base]), f0, f1, marks: sh.marks ? markers() : null, hover: S.hover,
+       overlays: S.overlays, occ: sh.occ ? S.occ : null });
+}
+
+function colormap(t) {
+  t = clamp(t, 0, 1);
+  const st = [[13, 8, 135], [84, 2, 163], [156, 23, 158], [205, 73, 117], [237, 121, 83], [251, 180, 52], [240, 249, 33]];
+  const x = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(x)), f = x - i;
+  return st[i].map((a, k) => Math.round(a + (st[i + 1][k] - a) * f));
+}
+function drawWaterfall(canvas, rows, f0 = 0, f1 = 80, labels = ["newest", "oldest"]) {
+  const { g, w, h } = fit(canvas);
+  const L = 44, R = 10;
+  if (!rows.length) { g.fillStyle = css("--muted"); g.font = FONT; g.fillText("No data", L, h / 2); return; }
+  const rowH = Math.max(1, h / Math.max(rows.length, 50));
+  const cw = (w - L - R) / (f1 - f0 + 1);
+  rows.slice(-Math.floor(h / rowH)).reverse().forEach((row, i) => {
+    for (let ch = f0; ch <= f1; ch++) {
+      const v = row[ch]; if (v === null || v === undefined) continue;
+      const [r, gg, b] = colormap((v + 100) / 70);
+      g.fillStyle = `rgb(${r},${gg},${b})`;
+      g.fillRect(L + (ch - f0) * cw, i * rowH, Math.ceil(cw), Math.ceil(rowH));
+    }
+  });
+  g.fillStyle = css("--muted"); g.font = FONT; g.fillText(labels[0], 4, 12); g.fillText(labels[1], 4, h - 4);
+}
+
+function drawKeyTable() {
+  const tb = $("keyTable").querySelector("tbody"); tb.innerHTML = "";
+  const f = v => v === null || v === undefined ? "—" : Math.round(v);
+  for (const [mhz, name, idx] of markers()) {
+    const ch = mhz - 2400; if (ch < 0 || ch > 80) continue;
+    const a = S.avg ? S.avg[ch] : null, b = S.base ? S.base[ch] : null;
+    const d = a !== null && b !== null && b !== undefined ? a - b : null;
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${mhz} MHz <span class="muted">${name}</span></td><td>${f(a)}</td><td>${f(S.peak && S.peak[ch])}</td><td>${f(S.hold[ch])}</td>` +
+      `<td class="${d !== null && Math.abs(d) >= 6 ? "warn" : ""}">${d === null ? "—" : (d >= 0 ? "+" : "") + Math.round(d)}</td>` +
+      `<td>${f(S.occ && S.occ[ch])}</td><td>${idx >= 0 ? `<button class="ghost" data-rm="${idx}" title="Remove">×</button>` : ""}</td>`;
+    tb.appendChild(tr);
+  }
+}
+
+function redraw() {
+  drawSpectrum();
+  const [f0, f1] = range();
+  drawWaterfall($("wf"), S.wf, f0, f1);
+  drawKeyTable(); drawStrip(); drawAB();
+}
+window.addEventListener("resize", () => { redraw(); if (lastDump) drawLogWf(); });
+
+/* hover tooltip */
+$("spec").addEventListener("mousemove", ev => {
+  if (!geom) return;
+  const r = $("spec").getBoundingClientRect(), x = ev.clientX - r.left;
+  const ch = Math.round(geom.f0 + (x - geom.L) / (geom.w - geom.L - geom.R) * (geom.f1 - geom.f0));
+  if (ch < geom.f0 || ch > geom.f1) { S.hover = null; $("tip").style.display = "none"; drawSpectrum(); return; }
+  S.hover = ch; drawSpectrum();
+  const v = a => a && a[ch] !== null && a[ch] !== undefined ? `${Math.round(a[ch])} dBm` : "—";
+  const lines = [`<b>${2400 + ch} MHz</b>`, `avg ${v(S.avg)}`, `peak ${v(S.peak)}`, `max-hold ${v(S.hold)}`];
+  if (S.base) lines.push(`reference ${v(S.base)}`);
+  if (S.occ && S.occ[ch] !== null) lines.push(`occupancy ${S.occ[ch]} %`);
+  if (S.abOn) lines.push(`A/B on ${v(S.abOn)} · off ${v(S.abOff)}`);
+  const tip = $("tip"); tip.innerHTML = lines.join("<br>"); tip.style.display = "block";
+  const tx = x + 14 + tip.offsetWidth > r.width ? x - tip.offsetWidth - 14 : x + 14;
+  tip.style.left = tx + "px"; tip.style.top = Math.max(0, ev.clientY - r.top - 20) + "px";
+});
+$("spec").addEventListener("mouseleave", () => { S.hover = null; $("tip").style.display = "none"; drawSpectrum(); });
+
+/* legend toggles */
+document.querySelectorAll("#legend button").forEach(b => {
+  b.setAttribute("aria-pressed", S.show[b.dataset.s] ? "true" : "false");
+  b.onclick = () => { S.show[b.dataset.s] = !S.show[b.dataset.s]; b.setAttribute("aria-pressed", S.show[b.dataset.s]); store.set("show", S.show); drawSpectrum(); };
+});
+
+/* ---------- live spectrum ---------- */
+const PRESETS = { fast: [500, 1], normal: [2000, 3], sensitive: [5000, 8] };
+let preset = store.get("preset", "normal");
+function setPreset(p) {
+  preset = p; store.set("preset", p);
+  document.querySelectorAll("#presets button").forEach(b => b.setAttribute("aria-pressed", b.dataset.p === p));
+  $("customBox").hidden = p !== "custom";
+  if (PRESETS[p]) { $("dwell").value = PRESETS[p][0]; $("sweeps").value = PRESETS[p][1]; }
+}
+document.querySelectorAll("#presets button").forEach(b => b.onclick = () => setPreset(b.dataset.p));
+
+async function sweep(dwell, sweeps, f0, f1) {
+  const ms = (f1 - f0 + 1) * sweeps * (dwell + 250) / 1000 + 4000;
+  const t0 = performance.now();
+  const occ = $("occOn").checked && hasFeature("scanner", "occ") ? ` ${clamp(num("occThr"), -127, -10)}` : "";
+  const r = parseScan(await dev.scanner.cmd(`scan ${dwell} ${sweeps} ${f0} ${f1}${occ}`, ms));
+  if (!r) throw new Error("could not read the scan reply");
+  S.lastMs = performance.now() - t0;
+  return r;
+}
+function ingest(r) {
+  S.peak = r.peak; S.avg = r.avg; S.occ = r.occ; S.sweeps++;
+  r.peak.forEach((v, ch) => { if (v !== null && (S.hold[ch] === null || v > S.hold[ch])) S.hold[ch] = v; });
+  r.avg.forEach((v, ch) => { if (v !== null && (S.min[ch] === null || v < S.min[ch])) S.min[ch] = v; });
+  if (S.recording) { S.rec.push({ t: Date.now(), avg: r.avg, peak: r.peak, occ: r.occ }); $("btnRecSave").disabled = false; }
+  S.wf.push(r.avg); if (S.wf.length > 400) S.wf.shift();
+  $("sweepMeta").textContent = `Sweep ${S.sweeps}   ${(S.lastMs / 1000).toFixed(2)} s   dwell ${num("dwell")} µs × ${num("sweeps")}` +
+    (S.recording ? `   recording ${S.rec.length}` : "");
+  redraw();
+}
+const liveArgs = () => { const [f0, f1] = range(); return [clamp(num("dwell"), 10, 100000), clamp(num("sweeps"), 1, 200), f0, f1]; };
+
+async function single() {
+  if (!dev.scanner || S.running) return;
+  try { ingest(await busy("Sweeping…", () => sweep(...liveArgs()))); status("Sweep complete", "ok"); } catch (e) { status(e.message, "err"); }
+}
+async function toggleRun() {
+  if (!dev.scanner) return;
+  if (S.running) { S.running = false; return; }
+  stopOthers("run");
+  S.running = true; $("btnRun").textContent = "Stop"; $("btnRun").classList.add("running"); $("btnOnce").disabled = true;
+  status("Sweeping");
+  while (S.running && dev.scanner) {
+    try { ingest(await sweep(...liveArgs())); } catch (e) { status(e.message, "err"); break; }
+  }
+  S.running = false; $("btnRun").textContent = "Run"; $("btnRun").classList.remove("running"); $("btnOnce").disabled = !dev.scanner;
+  if ($("statusText").textContent === "Sweeping") status("Stopped");
+}
+function stopOthers(keep) { if (keep !== "run") S.running = false; if (keep !== "watch") S.watching = false; if (keep !== "dxlive") DX.live = false; if (keep !== "temp") TEMP.live = false; }
+$("btnRun").onclick = toggleRun;
+$("btnOnce").onclick = single;
+$("btnHold").onclick = () => { S.hold = new Array(N_CH).fill(null); S.min = new Array(N_CH).fill(null); redraw(); status("Max and min hold reset"); };
+$("btnRec").onclick = () => {
+  S.recording = !S.recording;
+  $("btnRec").textContent = S.recording ? "Stop recording" : "Record";
+  $("btnRec").classList.toggle("running", S.recording);
+  status(S.recording ? "Recording sweeps" : `Recording stopped: ${S.rec.length} sweeps kept`);
+};
+$("btnRecSave").onclick = () => {
+  if (!S.rec.length) return;
+  const head = ["time_iso"].concat([...Array(N_CH)].map((_, c) => `avg_${2400 + c}`), [...Array(N_CH)].map((_, c) => `peak_${2400 + c}`),
+    [...Array(N_CH)].map((_, c) => `occ_${2400 + c}`));
+  const g = v => v === null || v === undefined ? "" : v;
+  download(`recording_${stamp()}.csv`, head.join(",") + "\n" + S.rec.map(r =>
+    [new Date(r.t).toISOString(), ...r.avg.map(g), ...r.peak.map(g), ...(r.occ || new Array(N_CH).fill(null)).map(g)].join(",")).join("\n") + "\n");
+};
+$("btnMkAdd").onclick = () => {
+  const mhz = clamp(Math.round(num("mkF")), 2400, 2480);
+  S.markers.push({ mhz, label: $("mkName").value.trim().slice(0, 16) });
+  store.set("markers", S.markers); $("mkName").value = ""; redraw();
+};
+$("keyTable").addEventListener("click", e => {
+  const b = e.target.closest("button[data-rm]"); if (!b) return;
+  S.markers.splice(+b.dataset.rm, 1); store.set("markers", S.markers); redraw();
+});
+document.querySelectorAll("#overlays button").forEach(b => {
+  b.setAttribute("aria-pressed", S.overlays[b.dataset.o] ? "true" : "false");
+  b.onclick = () => { S.overlays[b.dataset.o] = !S.overlays[b.dataset.o]; b.setAttribute("aria-pressed", S.overlays[b.dataset.o]); store.set("overlays", S.overlays); drawSpectrum(); };
+});
+for (const id of ["occOn", "occThr"]) $(id).addEventListener("change", () => store.set(id, id === "occOn" ? $(id).checked : $(id).value));
+$("btnBase").onclick = () => { if (S.avg) { S.base = S.avg.slice(); redraw(); status("Reference stored", "ok"); } else status("No sweep to store", "warn"); };
+$("btnBaseClear").onclick = () => { S.base = null; redraw(); };
+$("btnFull").onclick = () => { $("fFrom").value = 2400; $("fTo").value = 2480; saveRange(); redraw(); };
+$("btnZoom").onclick = () => {
+  const lo = Math.min(S.targetMHz, S.emitMHz) - 6, hi = Math.max(S.targetMHz, S.emitMHz) + 6;
+  $("fFrom").value = clamp(lo, 2400, 2480); $("fTo").value = clamp(hi, 2400, 2480); saveRange(); redraw();
+};
+function saveRange() { store.set("range", [num("fFrom"), num("fTo")]); }
+for (const id of ["fFrom", "fTo"]) $(id).addEventListener("change", () => { saveRange(); redraw(); });
+$("yAuto").addEventListener("change", () => { store.set("yAuto", $("yAuto").checked); redraw(); });
+
+function download(name, text, type = "text/csv") {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+$("btnPng").onclick = () => { const a = document.createElement("a"); a.href = $("spec").toDataURL("image/png"); a.download = `spectrum_${stamp()}.png`; a.click(); };
+$("btnSweepCsv").onclick = () => {
+  if (!S.avg) { status("No data", "warn"); return; }
+  const rows = ["mhz,avg_dbm,peak_dbm,maxhold_dbm,baseline_dbm,ab_on_dbm,ab_off_dbm"];
+  for (let c = 0; c < N_CH; c++) { const g = a => a && a[c] !== null && a[c] !== undefined ? a[c] : ""; rows.push([2400 + c, g(S.avg), g(S.peak), g(S.hold), g(S.base), g(S.abOn), g(S.abOff)].join(",")); }
+  download(`spectrum_${stamp()}.csv`, rows.join("\n") + "\n");
+};
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  document.querySelectorAll(".tab").forEach(t => t.setAttribute("aria-selected", t.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach(p => p.hidden = p.dataset.panel !== name);
+  store.set("tab", name);
+  requestAnimationFrame(() => { redraw(); if (name === "log" && lastDump) drawLogWf(); if (name === "packets") drawPk(); if (name === "temp") sensorRender(); });
+}
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => showTab(t.dataset.tab));
+
+/* ---------- channel monitor ---------- */
+function drawStrip() {
+  const c = $("strip"); if (!c.offsetParent) return;
+  const { g, w, h } = fit(c);
+  const L = 44, R = 10, T = 8, B = 8;
+  const pts = S.strip.slice(-400);
+  const [ylo, yhi] = $("yAuto").checked && pts.length ? yRange([pts.map(p => p.peak), pts.map(p => p.avg)]) : [-105, -15];
+  const Y = db => T + (yhi - clamp(db, ylo, yhi)) / (yhi - ylo) * (h - T - B);
+  g.font = FONT; g.strokeStyle = css("--grid"); g.fillStyle = css("--muted");
+  for (let db = Math.ceil(ylo / 10) * 10; db <= yhi; db += 10) { g.beginPath(); g.moveTo(L, Y(db)); g.lineTo(w - R, Y(db)); g.stroke(); g.fillText(db, 6, Y(db) + 4); }
+  if (pts.length < 2) { g.fillText("No data", L + 6, h / 2); return; }
+  const X = i => L + i / (pts.length - 1) * (w - L - R);
+  const plot = (k, color, lw) => { g.strokeStyle = color; g.lineWidth = lw; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(i), Y(p[k])) : g.moveTo(X(i), Y(p[k]))); g.stroke(); };
+  plot("peak", css("--hold"), 1); plot("avg", css("--avg"), 2);
+}
+async function toggleWatch() {
+  if (!dev.scanner) return;
+  if (S.watching) { S.watching = false; return; }
+  stopOthers("watch");
+  S.watching = true; $("btnWatch").textContent = "Stop"; $("btnWatch").classList.add("running");
+  while (S.watching && dev.scanner) {
+    const f = clamp(num("wF"), 2400, 2480), ms = clamp(num("wMs"), 10, 60000);
+    try {
+      const r = parseWatch(await dev.scanner.cmd(`watch ${f - 2400} ${ms}`, ms + 4000));
+      if (r) {
+        S.strip.push({ t: Date.now(), f, ...r }); if (S.strip.length > 5000) S.strip.shift();
+        const recent = S.strip.slice(-400), pk = recent.map(p => p.peak), av = recent.map(p => p.avg);
+        $("wStats").textContent = `${f} MHz · last peak ${r.peak} / avg ${r.avg} dBm · over ${recent.length} windows: peak max ${Math.max(...pk)}, avg mean ${(av.reduce((a, b) => a + b, 0) / av.length).toFixed(1)} dBm`;
+        drawStrip();
+      }
+    } catch (e) { status(e.message, "err"); break; }
+  }
+  S.watching = false; $("btnWatch").textContent = "Start"; $("btnWatch").classList.remove("running");
+}
+$("btnWatch").onclick = toggleWatch;
+$("btnWatchClear").onclick = () => { S.strip = []; drawStrip(); $("wStats").textContent = "No data."; };
+$("btnWatchCsv").onclick = () => {
+  if (!S.strip.length) { status("Nothing to save yet.", "warn"); return; }
+  download(`monitor_${stamp()}.csv`, "time_iso,mhz,peak_dbm,avg_dbm\n" + S.strip.map(p => `${new Date(p.t).toISOString()},${p.f},${p.peak},${p.avg}`).join("\n") + "\n");
+};
+
+/* ---------- emitter ---------- */
+/* Power menus come from the emitter's own report (firmware 1.2+); older
+   firmware is nRF5340-only. radio_test's -30 dBm is never offered: on the
+   nRF5340 it really transmits -40 dBm. */
+function fillPowers(sel, list, def) {
+  const keep = sel.value;
+  sel.innerHTML = "";
+  for (const d of list) { const o = document.createElement("option"); o.value = d; o.textContent = `${d > 0 ? "+" : ""}${d} dBm`; sel.appendChild(o); }
+  // keep the previous choice only if there was one (Number("") is 0, a valid power)
+  sel.value = keep !== "" && list.includes(Number(keep)) ? keep : String(list.includes(def) ? def : list[0]);
+}
+function setPowerLists(info) {
+  const pw = (info && info.powers) || NRF53_POWERS, rp = (info && info.refPowers) || NRF53_REF_POWERS;
+  for (const id of ["ePower", "aPower", "mPower", "swPower"]) fillPowers($(id), pw, 3);
+  fillPowers($("rPower"), rp, 0);
+}
+setPowerLists(null);
+const hasFeature = (role, f) => !!(dev[role] && dev[role].info && dev[role].info.features && dev[role].info.features.includes(f));
+const regs = () => radioRegs(dev.emitter && dev.emitter.info && dev.emitter.info.soc);
+let emitBusy = false, carrierOnNow = false;
+async function readReg(a) { return parseReg(await dev.emitter.cmd(`devmem 0x${a.toString(16)}`, 3000)); }
+async function pollEmitter() {
+  if (!dev.emitter || emitBusy) return;
+  try {
+    const R = regs();
+    const st = await readReg(R.STATE), fr = await readReg(R.FREQ), tp = await readReg(R.TXPOWER), hv = R.VREQH ? await readReg(R.VREQH) : 0;
+    const bs = dev.emitter.fw !== "1.0" ? parseStatus(await dev.emitter.cmd("bench_status", 3000)) : null;
+    S.emitStatus = bs;
+    if (bs && bs.beacon) $("eBeacon").checked = bs.beacon.on;
+    carrierOnNow = (st === 10 || st === 11) && !(bs && bs.ref);
+    const mhz = fr === null ? null : (((fr >> 8) & 1) ? 2360 : 2400) + (fr & 0x7F);
+    const dbm = tp === null ? null : ((tp << 24) >> 24) + (hv ? 3 : 0);
+    const active = carrierOnNow || (bs && (bs.auto || bs.ref));
+    $("eBadge").className = "badge" + (active ? " on" : "");
+    if (bs && bs.ref) {
+      $("eState").textContent = "REFERENCE ADV";
+      $("eDetail").textContent = `2402 MHz  ${bs.refSent} sent  ${bs.refLeft} s left${bs.refErrors ? `  ${bs.refErrors} errors` : ""}`;
+    } else if (bs && bs.auto) {
+      $("eState").textContent = `CYCLE  ${carrierOnNow ? "ON" : "OFF"}`;
+      $("eDetail").textContent = `${carrierOnNow ? `${mhz} MHz  ${dbm > 0 ? "+" : ""}${dbm} dBm  ` : ""}${Math.floor(bs.autoLeft / 60)}:${String(bs.autoLeft % 60).padStart(2, "0")} remaining`;
+    } else {
+      const label = { mod: "MODULATED", sweep: "SWEEP" }[S.emitMode] || "CARRIER ON";
+      $("eState").textContent = carrierOnNow ? label : st === 0 ? "OFF" : `radio state ${st}`;
+      $("eDetail").textContent = carrierOnNow ? `${mhz} MHz  ${dbm > 0 ? "+" : ""}${dbm} dBm`
+        : bs && bs.beacon && bs.beacon.on ? `idle, advertising as ${bs.beacon.name}` : "radio disabled";
+    }
+    $("btnCarrier").textContent = active ? "Off" : "Carrier on";
+    $("btnCarrier").className = active ? "running" : "primary";
+    $("eMismatch").innerHTML = carrierOnNow && S.emitMode === "carrier" && mhz !== S.emitMHz
+      ? `<div class="callout warn">Radio at ${mhz} MHz; panel set to ${S.emitMHz} MHz.</div>` : "";
+  } catch (e) { /* next poll retries */ }
+}
+setInterval(pollEmitter, 2000);
+
+async function quiet() {
+  const e = dev.emitter;
+  S.emitMode = null;
+  await e.cmd("auto_off").catch(() => {});
+  if (e.fw !== "1.0") await e.cmd("ref_adv stop").catch(() => {});
+  await e.cmd("cancel");
+}
+async function carrierOn(dbm = Number($("ePower").value), mhz = clamp(num("eF"), 2400, 2480)) {
+  const e = dev.emitter;
+  await quiet();
+  await e.cmd(`output_power ${pname(dbm)}`);
+  await e.cmd(`start_channel ${mhz - 2400}`);
+  await e.cmd("start_tx_carrier");
+  S.emitMode = "carrier";
+}
+async function carrierOff() { await quiet(); }
+$("btnCarrier").onclick = async () => {
+  emitBusy = true;
+  try {
+    if (carrierOnNow || (S.emitStatus && (S.emitStatus.auto || S.emitStatus.ref))) { await busy("Turning emitter off…", carrierOff); status("Emitter off", "ok"); }
+    else { await busy("Turning carrier on…", carrierOn); status(`Carrier on, ${clamp(num("eF"), 2400, 2480)} MHz`, "ok"); }
+  } catch (e) { status(e.message, "err"); }
+  emitBusy = false; pollEmitter();
+};
+/* emitter modes */
+function setEMode(m) {
+  document.querySelectorAll("#eModes button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
+  document.querySelectorAll("[data-emode]").forEach(d => d.hidden = d.dataset.emode !== m);
+  store.set("emode", m);
+}
+document.querySelectorAll("#eModes button").forEach(b => b.onclick = () => setEMode(b.dataset.m));
+
+function fillAuto(c) {
+  $("aOn").value = c.on; $("aOff").value = c.off; $("aTotal").value = c.total;
+  $("aF").value = c.mhz; $("aPower").value = c.dbm; $("aBoot").checked = c.boot;
+  $("aNote").textContent = `Stored: ${c.on}/${c.off} s, ${c.total} min, ${c.mhz} MHz, ${c.dbm > 0 ? "+" : ""}${c.dbm} dBm, ${c.boot ? "auto-start" : "manual start"}`;
+}
+async function emitCmd(label, fn) {
+  emitBusy = true;
+  try { await busy(label, fn); } catch (e) { status(e.message, "err"); }
+  emitBusy = false; pollEmitter();
+}
+$("btnASave").onclick = () => emitCmd("Saving auto-cycle settings…", async () => {
+  const t = await dev.emitter.cmd(`auto_set ${num("aOn")} ${num("aOff")} ${num("aTotal")} ${clamp(num("aF"), 2400, 2480) - 2400} ${$("aPower").value} ${$("aBoot").checked ? 1 : 0}`, 5000);
+  const c = parseCfg(t);
+  if (!c) throw new Error(t.trim().split("\n")[0] || "the board rejected the settings");
+  fillAuto(c); status("Cycle settings saved", "ok");
+});
+$("btnAStart").onclick = () => emitCmd("Starting auto-cycle…", async () => {
+  await dev.emitter.cmd("ref_adv stop").catch(() => {});
+  await dev.emitter.cmd("auto_start", 6000); status("Cycle started", "ok");
+});
+$("btnAStop").onclick = () => emitCmd("Stopping auto-cycle…", async () => { await dev.emitter.cmd("auto_off", 6000); status("Cycle stopped", "ok"); });
+$("btnRStart").onclick = () => emitCmd("Starting reference adverts…", async () => {
+  const name = ($("rName").value || "BENCH-REF").replace(/\s+/g, "-").slice(0, 26);
+  const t = await dev.emitter.cmd(`ref_adv ${num("rSecs")} ${num("rInt")} ${$("rPower").value} ${name}`, 8000);
+  const r = parseRef(t);
+  if (!r) throw new Error(t.trim().split("\n")[0] || "the board rejected the settings");
+  status(`Reference advertising: ${r.name}, ${r.interval} ms, ${r.seconds} s, ${r.airtime} µs air time`, "ok");
+});
+$("btnRStop").onclick = () => emitCmd("Stopping reference adverts…", async () => { await dev.emitter.cmd("ref_adv stop", 6000); status("Reference advertising stopped", "ok"); });
+for (const id of ["eF", "ePower"]) $(id).addEventListener("change", () => store.set(id, $(id).value));
+$("eF").addEventListener("input", () => { S.emitMHz = clamp(num("eF"), 2400, 2480); redraw(); });
+$("obsF").addEventListener("input", () => { S.targetMHz = clamp(num("obsF"), 2400, 2480); store.set("obsF", $("obsF").value); redraw(); });
+
+$("eBeacon").addEventListener("change", () => emitCmd("Saving beacon setting…", async () => {
+  const t = await dev.emitter.cmd(`beacon ${$("eBeacon").checked ? "on" : "off"}`, 5000);
+  const n = (t.match(/name=(\S+)/) || [])[1];
+  status($("eBeacon").checked ? `Emitter advertises as ${n || "BENCH-EMIT"} when idle` : "Idle beacon off", "ok");
+}));
+
+/* modulated and sweep transmit (radio_test) */
+$("btnMStart").onclick = () => emitCmd("Starting modulated transmit…", async () => {
+  const e = dev.emitter, duty = clamp(num("mDuty"), 1, 100), f = clamp(num("mF"), 2400, 2480);
+  await quiet();
+  await e.cmd(`data_rate ${$("mRate").value}`);
+  await e.cmd(`transmit_pattern ${$("mPat").value}`);
+  await e.cmd(`output_power ${pname(Number($("mPower").value))}`);
+  await e.cmd(`start_channel ${f - 2400}`);
+  const t = await e.cmd(duty >= 100 ? "start_tx_modulated_carrier" : `start_duty_cycle_modulated_tx ${String(Math.min(duty, 90)).padStart(2, "0")}`, 5000);
+  if (/error|must|invalid/i.test(t)) throw new Error(t.trim().split("\n").pop());
+  S.emitMode = "mod";
+  status(`Modulated transmit at ${f} MHz${duty < 100 ? `, ${Math.min(duty, 90)} % duty` : ""}`, "ok");
+});
+$("btnMStop").onclick = () => emitCmd("Stopping…", async () => { await quiet(); status("Emitter off", "ok"); });
+$("btnSwStart").onclick = () => emitCmd("Starting sweep…", async () => {
+  const e = dev.emitter;
+  let a = clamp(num("swFrom"), 2400, 2480), b = clamp(num("swTo"), 2400, 2480);
+  if (b < a) [a, b] = [b, a];
+  await quiet();
+  await e.cmd("data_rate ble_1Mbit");
+  await e.cmd(`output_power ${pname(Number($("swPower").value))}`);
+  await e.cmd(`start_channel ${a - 2400}`); await e.cmd(`end_channel ${b - 2400}`);
+  await e.cmd(`time_on_channel ${clamp(num("swDwell"), 1, 99)}`);
+  await e.cmd("start_tx_sweep");
+  S.emitMode = "sweep";
+  status(`Sweeping ${a}–${b} MHz, ${clamp(num("swDwell"), 1, 99)} ms per channel`, "ok");
+});
+$("btnSwStop").onclick = () => emitCmd("Stopping…", async () => { await quiet(); status("Emitter off", "ok"); });
+
+/* ---------- A/B ---------- */
+const meanArr = rows => rows[0].map((_, ch) => rows[0][ch] === null ? null : rows.reduce((a, r) => a + r[ch], 0) / rows.length);
+function drawAB() {
+  const c = $("abChart"); if (!c.offsetParent) return;
+  if (!S.abOn) { const { g, w, h } = fit(c); g.fillStyle = css("--muted"); g.font = FONT; g.fillText("No data", 44, h / 2); return; }
+  plotSpectrum(c, [
+    { data: S.abOff, color: css("--off"), width: 2 },
+    { data: S.abOn, color: css("--on"), width: 2 },
+  ], { yr: [-105, -15], marks: markers() });
+}
+$("btnAB").onclick = async () => {
+  const cycles = clamp(num("abCycles"), 1, 50), sw = clamp(num("abSweeps"), 1, 100), dw = clamp(num("abDwell"), 10, 100000);
+  const on = [], off = [];
+  stopOthers(); S.abRunning = true; S.abCancel = false; emitBusy = true; updateConn();
+  await dev.emitter.cmd("auto_off").catch(() => {});
+  $("btnABCancel").hidden = false;
+  const step = (i, what) => { $("abBar").style.width = `${(i / (cycles * 2)) * 100}%`; $("abProgress").textContent = what; };
+  busyCount++; status("A/B running");
+  try {
+    for (let i = 0; i < cycles && !S.abCancel; i++) {
+      step(2 * i, `cycle ${i + 1}/${cycles}: carrier off, sweeping`);
+      await carrierOff(); await sleep(300);
+      const a = await sweep(dw, sw, 0, 80); off.push(a.avg); ingest(a);
+      if (S.abCancel) break;
+      step(2 * i + 1, `cycle ${i + 1}/${cycles}: carrier on, sweeping`);
+      await carrierOn(Number($("ePower").value), S.emitMHz); await sleep(300);
+      const b = await sweep(dw, sw, 0, 80); on.push(b.avg); ingest(b);
+    }
+    await carrierOff();
+    if (on.length && off.length) {
+      S.abOn = meanArr(on); S.abOff = meanArr(off); showAB();
+      step(cycles * 2, S.abCancel ? `cancelled after ${on.length} cycle(s); partial result shown; carrier off` : "done; carrier left off");
+      status("A/B complete", "ok");
+    } else { step(0, "cancelled before a full cycle"); status("A/B cancelled", "warn"); }
+  } catch (e) {
+    status(e.message, "err"); $("abProgress").textContent = "stopped: " + e.message;
+    try { await carrierOff(); } catch (x) {}
+  }
+  busyCount--; $("status").classList.toggle("busy", busyCount > 0);
+  S.abRunning = false; emitBusy = false; $("btnABCancel").hidden = true; updateConn(); redraw(); pollEmitter();
+};
+$("btnABCancel").onclick = () => { S.abCancel = true; $("abProgress").textContent = "cancelling after this sweep…"; };
+
+function showAB() {
+  const t = S.targetMHz - 2400, e = S.emitMHz - 2400;
+  const v = abVerdict(S.abOn, S.abOff, t, e);
+  const row = (mhz, name) => { const c = mhz - 2400; if (c < 0 || c > 80) return ""; const d = S.abOn[c] - S.abOff[c];
+    return `<tr><td>${mhz} MHz <span class="muted">${name}</span></td><td>${S.abOff[c].toFixed(1)}</td><td>${S.abOn[c].toFixed(1)}</td><td>${(d >= 0 ? "+" : "") + d.toFixed(1)}</td></tr>`; };
+  const verdict = v.line
+    ? `<div class="callout bad">Signal at ${S.targetMHz} MHz: target rises ${v.excess.toFixed(1)} dB above its neighbours.</div>`
+    : `<div class="callout good">No signal at ${S.targetMHz} MHz: target ${v.excess >= 0 ? "+" : ""}${v.excess.toFixed(1)} dB relative to neighbours; uniform floor rise ${v.lift.toFixed(1)} dB.</div>`;
+  $("abResult").innerHTML = `<table><thead><tr><th>Frequency</th><th>Off (dBm)</th><th>On (dBm)</th><th>Δ (dB)</th></tr></thead><tbody>` +
+    row(S.emitMHz, "carrier") + row(S.targetMHz, "observe") + `</tbody></table>${verdict}` +
+    `<p class="note">Target floor with carrier on: <span class="mono">${v.targetFloorOn.toFixed(1)} dBm</span>. Used by the link budget.</p>`;
+  S.lastFloor = v.targetFloorOn; calc();
+}
+
+/* ---------- flash log ---------- */
+let lastDump = null, logRecording = null;
+async function refreshLog() {
+  if (!dev.scanner) return;
+  try {
+    const st = parseLogStatus(await dev.scanner.cmd("log_status", 3000));
+    if (!st) return;
+    logRecording = st.rec;
+    $("btnLogToggle").textContent = st.rec ? "Stop recording" : "Start recording";
+    $("logBar").style.width = `${st.used / st.cap * 100}%`;
+    $("logStatus").innerHTML = `<span class="${st.rec ? "good" : ""}">${st.rec ? "Recording" : "Stopped"}</span>` +
+      `<span class="mono">   session ${st.session}   ${st.used}/${st.cap} records   ${(st.used * st.period / 60000).toFixed(1)}/${(st.cap * st.period / 60000).toFixed(0)} min</span>`;
+  } catch (e) { status(e.message, "err"); }
+}
+$("btnLogStatus").onclick = refreshLog;
+$("btnLogToggle").onclick = async () => {
+  try { await dev.scanner.cmd(logRecording ? "log_stop" : "log_start", 5000); } catch (e) { status(e.message, "err"); }
+  refreshLog();
+};
+$("btnLogErase").onclick = async () => {
+  if (!confirm("Erase the scanner log? This cannot be undone.")) return;
+  try { await busy("Erasing log…", () => dev.scanner.cmd("log_erase", 30000)); status("Log erased", "ok"); }
+  catch (e) { status(e.message, "err"); }
+  refreshLog();
+};
+function drawLogWf() {
+  const c = $("logWf"); if (!lastDump || !lastDump.length) return;
+  c.hidden = false; drawWaterfall(c, lastDump.map(r => r.avg), 0, 80, ["last record", "first record"]);
+}
+$("btnLogDump").onclick = async () => {
+  stopOthers();
+  try {
+    await busy("Downloading log…", async () => {
+      const st = parseLogStatus(await dev.scanner.cmd("log_stop", 5000));
+      const n = st ? st.used + 1 : 1000;
+      status(`Downloading ${n} records (≈${Math.ceil(n * 0.05)} s)…`);
+      lastDump = parseDump(await dev.scanner.cmd("log_dump", 20000 + n * 80));
+    });
+    $("btnLogCsv").disabled = !lastDump.length;
+    const res = analyseLog(lastDump, S.emitMHz - 2400, S.targetMHz - 2400);
+    $("logResult").innerHTML = res.map(r => {
+      const head = `Session ${r.session}: ${r.n} records, ${r.dur.toFixed(0)} s`;
+      const trace = `<pre>${S.emitMHz} MHz carrier state per record (# on, . off)\n${r.trace}</pre>`;
+      if (r.emitOn === undefined) return `<div class="callout">${head}. No carrier detected at ${S.emitMHz} MHz.</div>${trace}`;
+      return `<div class="callout">${head}<table><tbody>` +
+        `<tr><td>${S.emitMHz} MHz on / off</td><td>${r.emitOn.toFixed(1)} / ${r.emitOff.toFixed(1)} dBm</td></tr>` +
+        `<tr><td>${S.targetMHz} MHz on / off</td><td>${r.tgtOn.toFixed(1)} / ${r.tgtOff.toFixed(1)} dBm</td></tr>` +
+        `<tr><td>Largest rise</td><td>${2400 + r.best} MHz, +${r.bestRise.toFixed(1)} dB</td></tr></tbody></table></div>${trace}`;
+    }).join("");
+    drawLogWf();
+    status(`${lastDump.length} records downloaded; recording stopped`, "ok");
+  } catch (e) { status(e.message, "err"); }
+  refreshLog();
+};
+$("btnLogCsv").onclick = () => {
+  if (!lastDump) return;
+  const head = ["session", "t_s", "sweeps"].concat([...Array(N_CH)].map((_, c) => `peak_${2400 + c}`), [...Array(N_CH)].map((_, c) => `avg_${2400 + c}`));
+  download(`scanner_log_${stamp()}.csv`, head.join(",") + "\n" + lastDump.map(r => [r.session, (r.t / 1000).toFixed(1), r.sweeps, ...r.peak, ...r.avg].join(",")).join("\n") + "\n");
+};
+
+/* ---------- packet detector ---------- */
+const RAMP_US = 13;   // measured: radio-generated packets read ~13 us longer than their air time
+function burstCmd(f, ms, mode, thr, exp, tol) {
+  const th = mode === "abs" ? String(-Math.abs(thr)) : String(clamp(thr, 1, 60));
+  return `burst ${clamp(f, 2400, 2480) - 2400} ${clamp(ms, 10, 30000)} ${th} ${clamp(exp, 0, 10000)} ${clamp(tol, 1, 1000)}`;
+}
+async function runBurst(f, ms, mode, thr, exp, tol) {
+  return parseBurst(await dev.scanner.cmd(burstCmd(f, ms, mode, thr, exp, tol), ms + 8000));
+}
+function drawPk() {
+  const c = $("pkHist"); if (!c.offsetParent) return;
+  const { g, w, h } = fit(c);
+  const r = S.pk;
+  g.font = FONT; g.fillStyle = css("--muted");
+  if (!r || !r.hist) { g.fillText("No data", 44, h / 2); return; }
+  const L = 44, R = 10, T = 10, B = 24, n = r.hist.length;
+  const maxUs = r.binUs * (n - 1);
+  const top = Math.max(1, ...r.hist);
+  const X = us => L + us / (maxUs + r.binUs) * (w - L - R);
+  const Y = v => T + (1 - Math.sqrt(v / top)) * (h - T - B);       // sqrt scale: small clusters stay visible
+  g.strokeStyle = css("--grid");
+  for (let us = 0; us <= maxUs; us += 128) { g.beginPath(); g.moveTo(X(us), T); g.lineTo(X(us), h - B); g.stroke(); g.fillText(us, X(us) - 8, h - 7); }
+  g.fillText("√n", 4, T + 8);
+  const exp = r.match ? r.match.expect : 0, tol = r.match ? r.match.tol : 0;
+  r.hist.forEach((v, i) => {
+    const lo = i * r.binUs, hit = exp && lo + r.binUs > exp - tol && lo <= exp + tol;
+    g.fillStyle = i === n - 1 ? css("--muted") : hit ? css("--on") : css("--avg");
+    g.fillRect(X(lo) + 1, Y(v), Math.max(1, X(lo + r.binUs) - X(lo) - 2), h - B - Y(v));
+  });
+  if (exp) {
+    g.strokeStyle = css("--on"); g.setLineDash([4, 3]); g.beginPath(); g.moveTo(X(exp), T); g.lineTo(X(exp), h - B); g.stroke(); g.setLineDash([]);
+    g.fillStyle = css("--on"); g.fillText(`${exp} µs`, Math.min(X(exp) + 4, w - 100), T + 10);
+  }
+}
+function showPk(r, extra = "") {
+  S.pk = r; drawPk();
+  if (!r) { $("pkSummary").textContent = "No reply from the scanner."; return; }
+  const per = r.count ? (r.count / (r.ms / 1000)).toFixed(1) : "0";
+  let html = `<div class="kv">` +
+    `<div>Window</div><div>${r.mhz} MHz, ${r.ms} ms, ${(r.nsPerSample / 1000).toFixed(1)} µs/sample</div>` +
+    `<div>Floor / threshold</div><div>${r.floor} / ${r.thr} dBm</div>` +
+    `<div>Bursts</div><div>${r.count} (${per}/s), ${r.spikes} < 8 µs rejected</div>`;
+  if (r.dur) html += `<div>Length min / mean / max</div><div>${r.dur.min} / ${r.dur.mean} / ${r.dur.max} µs</div>`;
+  if (r.peak) html += `<div>Peak max / mean</div><div>${r.peak.max} / ${r.peak.mean} dBm</div>`;
+  if (r.match) html += `<div>Matched ${r.match.expect} ± ${r.match.tol} µs</div><div>${r.match.count}` +
+    (r.match.count > 1 ? `, interval ${(r.match.interval / 1000).toFixed(1)} ms` : "") + `</div>`;
+  html += `</div>` + extra;
+  $("pkSummary").innerHTML = html;
+  const tb = $("pkList").querySelector("tbody");
+  tb.innerHTML = r.list.map((b, i) => `<tr><td>${i + 1}</td><td>${b.start}</td><td>${b.len}</td><td>${b.peak}</td></tr>`).join("");
+}
+$("btnPkExp").onclick = () => {
+  const r = projectCalc({ target: num("pTarget"), sub: num("pSub"), side: num("pSide"), clk: num("pClk"), name: $("pName").value });
+  $("pkExp").value = r.airUs; $("pkF").value = num("pTarget");
+  status(`Expected length ${r.airUs} µs at ${num("pTarget")} MHz`, "ok");
+};
+$("btnPk").onclick = async () => {
+  stopOthers(); S.busyRadio = true; updateConn();
+  try {
+    const r = await busy("Listening for packets…", () => runBurst(num("pkF"), num("pkMs"), $("pkMode").value, num("pkThr"), num("pkExp"), num("pkTol")));
+    showPk(r); status(`${r ? r.count : 0} bursts`, "ok");
+  } catch (e) { status(e.message, "err"); }
+  S.busyRadio = false; updateConn();
+};
+$("btnPkRef").onclick = async () => {
+  stopOthers(); S.busyRadio = true; emitBusy = true; updateConn();
+  try {
+    await busy("Self-test: reference adverts vs packet detector…", async () => {
+      await quiet();
+      const ms = 5000, interval = 50;
+      const ref = parseRef(await dev.emitter.cmd(`ref_adv 12 ${interval} 0 BENCH-REF`, 8000));
+      const expect = ref.airtime + RAMP_US;
+      const r = await runBurst(2402, ms, "abs", -45, expect, 16);
+      await dev.emitter.cmd("ref_adv stop");
+      const base = parseBurst(await dev.scanner.cmd(burstCmd(2402, 3000, "abs", -45, expect, 16), 12000));
+      const extra = r.match.count - base.match.count * ms / 3000, sent = ms / (interval + 5);
+      const ok = extra >= 0.5 * sent;
+      $("pkF").value = 2402; $("pkMode").value = "abs"; $("pkThr").value = -45; $("pkExp").value = expect; $("pkTol").value = 16;
+      showPk(r, `<div class="callout ${ok ? "good" : "bad"}">Self-test: ${extra.toFixed(0)} of ~${sent.toFixed(0)} reference packets detected ` +
+        `(${ref.airtime} µs air time, expected ${expect} µs including TX ramp-up).</div>`);
+    });
+    status("Self-test complete, emitter off", "ok");
+  } catch (e) { status(e.message, "err"); try { await quiet(); } catch (x) {} }
+  S.busyRadio = false; emitBusy = false; updateConn(); pollEmitter();
+};
+
+/* ---------- BLE packet decoder ---------- */
+const DX = { pkts: [], ch: 37, sel: -1, note: "", live: false };
+const SENS = { hist: [] };   // {t, v, rssi, name, addr}: valid-CRC packets whose name carries a reading
+function sensorAdd(pkts, startMs) {
+  for (const p of pkts) {
+    if (!p.dec.crcOk) continue;
+    const r = readingFromAdv(p.dec);
+    if (r) SENS.hist.push({ t: startMs + p.t / 1000, v: r.v, via: r.via, rssi: p.rssi, name: p.dec.name, addr: p.dec.addr });
+  }
+  if (SENS.hist.length > 5000) SENS.hist.splice(0, SENS.hist.length - 5000);
+  sensorRender();
+}
+function sensorRender() {
+  const h = SENS.hist;
+  if (!h.length) {
+    $("dxTemp").textContent = "—"; $("dxTempMeta").textContent = "No readings yet. Press Start.";
+    const c = $("dxTempChart"); if (c.offsetParent) { const { g, h: H } = fit(c); g.font = FONT; g.fillStyle = css("--muted"); g.fillText("No data", 50, H / 2); }
+    return;
+  }
+  const last = h[h.length - 1], vs = h.map(x => x.v);
+  const ago = Math.max(0, Math.round((Date.now() - last.t) / 1000));
+  $("dxTemp").textContent = `${last.v.toFixed(1)} °C`;
+  $("dxTempMeta").textContent = `“${last.name}” (${last.addr}), from its ${last.via}, ${last.rssi} dBm · ${new Date(last.t).toLocaleTimeString()} (${ago} s ago) · ` +
+    `${h.length} readings, min ${Math.min(...vs).toFixed(1)} / max ${Math.max(...vs).toFixed(1)} °C`;
+  const c = $("dxTempChart"); if (!c.offsetParent) return;
+  const { g, w, h: H } = fit(c), L = 44, R = 10, T = 8, B = 18;
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < 2) { const m = (hi + lo) / 2; lo = m - 1; hi = m + 1; }
+  lo = Math.floor(lo - 0.5); hi = Math.ceil(hi + 0.5);
+  const t0 = h[0].t, t1 = Math.max(last.t, t0 + 1);
+  const X = t => L + (t - t0) / (t1 - t0) * (w - L - R), Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  g.font = FONT; g.strokeStyle = css("--grid"); g.fillStyle = css("--muted");
+  const step = hi - lo > 10 ? 5 : 1;
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillText(`${v} °C`, 2, Y(v) + 4); }
+  g.fillText(new Date(t0).toLocaleTimeString(), L, H - 4);
+  const end = new Date(t1).toLocaleTimeString(); g.fillText(end, w - R - g.measureText(end).width, H - 4);
+  g.strokeStyle = css("--avg"); g.lineWidth = 2; g.beginPath();
+  h.forEach((x, i) => i ? g.lineTo(X(x.t), Y(x.v)) : g.moveTo(X(x.t), Y(x.v))); g.stroke();
+  g.fillStyle = css("--avg"); for (const x of h.slice(-200)) { g.beginPath(); g.arc(X(x.t), Y(x.v), 2, 0, 7); g.fill(); }
+}
+async function runRx(ch, ms, filter = "") {
+  const r = parseRx(await dev.scanner.cmd(`rx ${ch} ${ms} 200${filter ? " " + filter : ""}`, ms + 15000));
+  if (!r) throw new Error("could not read the capture");
+  return r;
+}
+function dxExpected() { const e = fromHex($("dxExp").value); return e.length >= 2 ? e : null; }
+/* Bit errors only mean something for packets from the expected advertiser. A packet
+ * with a valid CRC and a different length is a different packet (a live name), not errors. */
+function dxSameAddr(p, exp) { return !!exp && exp.length >= 8 && toHex(p.dec.pdu.slice(2, 8)) === toHex(exp.slice(2, 8)); }
+function dxSameDevice(p, exp) { return dxSameAddr(p, exp) && !(p.dec.crcOk && p.dec.pdu.length !== exp.length); }
+function dxRender() {
+  const exp = dxExpected(), okOnly = $("dxOkOnly").checked;
+  const rows = DX.pkts.map((p, i) => ({ p, i })).filter(({ p }) => (!okOnly || p.dec.crcOk) && dxFilterMatch(p.dec, $("dxFilter").value));
+  const shown = rows.length, ok = rows.filter(r => r.p.dec.crcOk).length;
+  const devs = {};
+  for (const { p } of rows) { const k = p.dec.addr; (devs[k] ||= { n: 0, ok: 0, name: "" }); devs[k].n++; if (p.dec.crcOk) devs[k].ok++; if (p.dec.name) devs[k].name = p.dec.name; }
+  let sum = `<div class="kv"><div>Captured</div><div>${DX.pkts.length} packets on channel ${DX.ch}${DX.dropped ? ` (+${DX.dropped} not stored)` : ""}` +
+    `${DX.seen !== null && DX.seen !== undefined ? `, ${DX.seen} on air${DX.filter ? `, filter ${DX.filter}` : ""}` : ""}</div>` +
+    `<div>Shown / CRC OK</div><div>${shown} / ${ok}${shown ? ` (${Math.round(100 * ok / shown)} %)` : ""}</div>`;
+  if (DX.seen && !DX.pkts.length && DX.filter && !/^[0-9a-f]{12}$/.test(DX.filter))
+    sum += `<div>Filter</div><div>No packet contained “${String(DX.filter).replace(/&/g, "&amp;").replace(/</g, "&lt;")}”. ` +
+      `The scanner matches text exactly, including upper and lower case.</div>`;
+  if (exp) {
+    const mine = rows.filter(r => dxSameDevice(r.p, exp)), d = mine.map(r => advDiff(r.p.dec, exp).bits);
+    sum += `<div>From the expected address</div><div>${mine.length}: ${d.filter(b => b === 0).length} exact, ` +
+      `${d.filter(b => b > 0).length} with bit errors${d.length ? `, worst ${Math.max(...d)} bits` : ""}</div>`;
+    const staleValid = rows.filter(r => dxSameAddr(r.p, exp) && r.p.dec.crcOk && toHex(r.p.dec.pdu) !== toHex(exp)).length;
+    if (staleValid) sum += `<div>Expected PDU</div><div>${staleValid} packet${staleValid > 1 ? "s" : ""} with a valid CRC differ from it. ` +
+      `If the tag’s name changes (live readings), the box holds an old packet: clear it to check the CRC only.</div>`;
+  }
+  sum += `</div>`;
+  if (DX.note) sum = DX.note + sum;   // self-test verdict survives re-renders
+  const top = Object.entries(devs).sort((a, b) => b[1].n - a[1].n).slice(0, 6);
+  if (top.length) sum += `<table style="margin-top:6px"><thead><tr><th>Address</th><th>Name</th><th>Packets</th><th>CRC OK</th></tr></thead><tbody>` +
+    top.map(([a, v]) => `<tr><td class="mono">${a}</td><td>${v.name || "—"}</td><td>${v.n}</td><td>${v.ok}</td></tr>`).join("") + `</tbody></table>`;
+  $("dxSummary").innerHTML = sum;
+  $("dxTable").querySelector("tbody").innerHTML = rows.map(({ p, i }) => {
+    const dec = p.dec, content = dec.name ? `"${dec.name}"` : dec.ad.map(a => a.name).join(", ") || "—";
+    const be = dxSameDevice(p, exp) ? advDiff(dec, exp).bits : null;
+    return `<tr data-i="${i}" class="${i === DX.sel ? "sel" : ""}"><td>${i + 1}</td><td>${(p.t / 1000).toFixed(1)}</td><td>${p.rssi}</td>` +
+      `<td class="${dec.crcOk ? "good" : "dx-bad"}">${dec.crcOk ? "OK" : "FAIL"}</td><td>${dec.typeName}</td><td class="mono">${dec.addr}</td>` +
+      `<td style="text-align:left">${content}</td><td class="${be ? "dx-bad" : ""}">${be === null ? "—" : be}</td></tr>`;
+  }).join("");
+  $("btnDxCsv").disabled = !DX.pkts.length;
+}
+/* Packet diagram: timeline bar, header bits, byte map. */
+function dxViz(dec, air, exp) {
+  const segs = advSegments(dec), total = segs.reduce((t, x) => t + x.bits, 0);
+  const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  let at = 0;
+  const bar = segs.map(sg => {
+    const t0 = at; at += sg.bits;
+    return `<div class="pkt-seg" style="flex:${sg.bits};--c:var(${sg.color})" title="${esc(`${sg.name}: ${sg.bits} bits, ${t0}–${at} µs${sg.value ? `\n${sg.value}` : ""}`)}">` +
+      `<b>${esc(sg.name)}</b><span>${sg.bits} b${sg.value && sg.bits >= 24 ? ` · ${esc(sg.value)}` : ""}</span></div>`;
+  }).join("");
+  const ticks = [0, Math.round(total / 4), Math.round(total / 2), Math.round(3 * total / 4), total].map(t => `<span>${t} µs</span>`).join("");
+  // header bits in transmission order (LSB first)
+  const h = dec.pdu[0] ?? 0, L = dec.pdu[1] ?? 0, bit = (v, k) => (v >> k) & 1;
+  const grp = (label, bits, c, tip = label) => `<div class="bitgrp" title="${esc(tip)}"><div class="bits">${bits.map(b => `<div class="bit" style="--c:var(${c})">${b}</div>`).join("")}</div><small>${label}</small></div>`;
+  const hdr = `<div class="bitrow">` +
+    grp(`PDU type = ${dec.type}<br>${dec.typeName}`, [0, 1, 2, 3].map(k => bit(h, k)), "--avg", `PDU type ${dec.type}: ${dec.typeName}`) +
+    grp("RFU", [bit(h, 4)], "--muted", "Reserved for future use") +
+    grp("ChSel", [bit(h, 5)], "--f3", "Channel selection algorithm #2 supported") +
+    grp(`TxAdd<br>${dec.txadd ? "random" : "public"}`, [bit(h, 6)], "--off", "Advertiser address type") +
+    grp("RxAdd", [bit(h, 7)], "--f2", "Target address type (directed PDUs)") +
+    grp(`Length = ${L} bytes`, [0, 1, 2, 3, 4, 5, 6, 7].map(k => bit(L, k)), "--avg", "Payload length in bytes") + `</div>`;
+  // byte map
+  const got = dec.pdu.concat(dec.crcRx), want = exp ? exp.concat(bleCrc24(exp)) : null;
+  const colorAt = off => (segs.find(sg => sg.from !== null && off >= sg.from && off < sg.to) || { color: "--muted" }).color;
+  const nameAt = off => (segs.find(sg => sg.from !== null && off >= sg.from && off < sg.to) || { name: "" }).name;
+  const bytes = got.map((b, k) => {
+    const err = want && (want[k] ?? -1) !== b;
+    const tip = `${nameAt(k)}, byte ${k}: on air 0x${hex2(air[k] ?? 0)}, decoded 0x${hex2(b)}${err ? `, expected 0x${hex2(want[k] ?? 0)}` : ""}`;
+    return `<div class="byte${err ? " err" : ""}" style="--c:var(${colorAt(k)})" title="${esc(tip)}"><div class="off">${k}</div><div class="on">${hex2(air[k] ?? 0)}</div><div class="de">${hex2(b)}</div></div>`;
+  }).join("");
+  const legend = segs.map(sg => `<span><i style="--c:var(${sg.color})"></i>${esc(sg.name)}</span>`).join("");
+  return `<div class="pkt"><div class="pkt-bar">${bar}</div><div class="pkt-axis">${ticks}</div></div>` +
+    `<div class="pkt-legend">${legend}</div>` +
+    `<h3>Header bits (transmission order, LSB first)</h3>${hdr}` +
+    `<h3>Bytes after the access address <span class="muted">(top: on air, whitened; bottom: decoded${want ? "; red: differs from expected" : ""})</span></h3>` +
+    `<div class="bytes">${bytes}</div>`;
+}
+
+function dxDetail(i) {
+  DX.sel = i; const p = DX.pkts[i]; if (!p) return;
+  const dec = p.dec, exp = dxExpected(), air = p.raw;
+  const h = (a, b) => toHex(air.slice(a, b));
+  const rows = [
+    ["Access address", "—", "8e89bed6", "matched by the radio"],
+    ["Header", 0, h(0, 1), `${dec.typeName} (type ${dec.type}), ChSel ${dec.chsel}, TxAdd ${dec.txadd} (${dec.txadd ? "random" : "public"}), RxAdd ${dec.rxadd}`],
+    ["Length", 1, h(1, 2), `${dec.len} bytes${dec.lenOk ? "" : " (invalid for an advertisement)"}`],
+    ["AdvA", "2–7", h(2, 8), dec.addr],
+    ...dec.ad.map(a => [a.bad ? "AD (truncated)" : a.name, 8 + a.offset, h(8 + a.offset, 9 + a.offset + a.len), a.bad ? `length ${a.len} runs past the payload` : `len ${a.len}, type 0x${hex2(a.type)}: ${a.text}`]),
+    ["CRC", `${2 + dec.len}–${4 + dec.len}`, toHex(dec.crcRx), `received ${toHex(dec.crcRx)}, calculated ${toHex(dec.crcCalc)}: ${dec.crcOk ? "OK" : "FAIL"}`],
+  ];
+  let html = `<h3>Packet ${i + 1}: ${(p.t / 1000).toFixed(1)} ms, ${p.rssi} dBm</h3>` + dxViz(dec, air, exp && dxSameDevice(p, exp) ? exp : null) + `<table><thead><tr><th>Field</th><th>Offset</th><th>On air (whitened)</th><th style="text-align:left">Decoded</th></tr></thead><tbody>` +
+    rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td class="mono">${r[2]}</td><td style="text-align:left">${r[3]}</td></tr>`).join("") + `</tbody></table>`;
+  html += `<p class="note mono">PDU ${toHex(dec.pdu)} CRC ${toHex(dec.crcRx)}</p>`;
+  if (exp && dxSameAddr(p, exp) && !dxSameDevice(p, exp)) {
+    html += `<p class="note">Same advertiser, but a different packet from the expected one (valid CRC, different length); no bit comparison.</p>`;
+  } else if (exp && !dxSameDevice(p, exp)) {
+    html += `<p class="note">Different advertiser address from the expected packet; no bit comparison.</p>`;
+  } else if (exp) {
+    const d = advDiff(dec, exp);
+    html += d.bits === 0 ? `<div class="callout good">Matches the expected PDU and CRC bit for bit.</div>`
+      : `<div class="callout bad">${d.bits} bit${d.bits > 1 ? "s" : ""} differ from the expected packet: ` +
+        Object.entries(d.fields).map(([f, n]) => `${f} ${n}`).join(", ") + (d.lengthMatch ? "" : "; length differs") + `.</div>`;
+  }
+  $("dxDetail").innerHTML = html;
+  $("btnDxUse").disabled = false;
+  dxRender();
+}
+$("dxTable").addEventListener("click", e => { const tr = e.target.closest("tr[data-i]"); if (tr) dxDetail(+tr.dataset.i); });
+for (const id of ["dxFilter", "dxOkOnly", "dxExp"]) $(id).addEventListener("input", () => { dxRender(); if (DX.sel >= 0) dxDetail(DX.sel); });
+$("btnDxUse").onclick = () => { const p = DX.pkts[DX.sel]; if (p) { $("dxExp").value = toHex(p.dec.pdu); store.set("dxExp", $("dxExp").value); dxRender(); dxDetail(DX.sel); } };
+$("dxExp").addEventListener("change", () => store.set("dxExp", $("dxExp").value));
+async function dxCapture(ch, ms) {
+  const filter = rxFilterArg($("dxFilter").value);
+  if (filter === null) throw new Error("Filter: an address, or text without spaces");
+  const startMs = Date.now();
+  const r = await runRx(ch, ms, filter);
+  DX.ch = r.ch; DX.dropped = r.dropped; DX.seen = r.seen; DX.filter = filter; DX.sel = -1; DX.note = "";
+  DX.pkts = r.pkts.map(p => ({ ...p, dec: decodeAdv(p.raw, r.ch) }));
+  $("dxDetail").innerHTML = ""; $("btnDxUse").disabled = true;
+  dxRender();
+  sensorAdd(DX.pkts, startMs);
+  return DX.pkts;
+}
+$("btnDx").onclick = async () => {
+  stopOthers(); S.busyRadio = true; updateConn();
+  try {
+    const pk = await busy("Capturing advertisements…", () => dxCapture(Number($("dxCh").value), clamp(num("dxMs"), 10, 30000)));
+    status(`${pk.length} packets, ${pk.filter(p => p.dec.crcOk).length} with a valid CRC`, "ok");
+  } catch (e) { status(e.message, "err"); }
+  S.busyRadio = false; updateConn();
+};
+async function toggleDxLive() {
+  if (DX.live) { DX.live = false; return; }
+  if (!dev.scanner) return;
+  stopOthers("dxlive"); DX.live = true; S.busyRadio = true; updateConn();
+  $("btnDxLive").textContent = "Stop"; $("btnDxLive").classList.add("running");
+  let n = 0;
+  while (DX.live && dev.scanner) {
+    try {
+      const pk = await dxCapture(Number($("dxCh").value), clamp(num("dxMs"), 10, 30000)); n++;
+      const last = SENS.hist[SENS.hist.length - 1];
+      status(`Live capture ${n}: ${pk.length} packets, ${pk.filter(p => p.dec.crcOk).length} with a valid CRC` +
+        (last ? `; latest reading ${last.v.toFixed(1)} °C` : ""), "ok");
+    } catch (e) { status(e.message, "err"); break; }
+  }
+  DX.live = false; S.busyRadio = false; updateConn();
+  $("btnDxLive").textContent = "Live"; $("btnDxLive").classList.remove("running");
+}
+$("btnDxLive").onclick = toggleDxLive;
+
+/* Temperature tab: fixed channel, address and window. */
+const TEMP = { live: false, ch: 37, filter: "c60504030201", ms: 3000 };
+async function toggleTemp() {
+  if (TEMP.live) { TEMP.live = false; return; }
+  if (!dev.scanner) return;
+  stopOthers("temp"); TEMP.live = true; S.busyRadio = true; updateConn();
+  $("btnTemp").textContent = "Stop"; $("btnTemp").classList.add("running");
+  let n = 0, valid = 0;
+  while (TEMP.live && dev.scanner) {
+    try {
+      const startMs = Date.now();
+      const r = await runRx(TEMP.ch, TEMP.ms, TEMP.filter);
+      const pk = r.pkts.map(p => ({ ...p, dec: decodeAdv(p.raw, r.ch) }));
+      const ok = pk.filter(p => p.dec.crcOk), rs = ok.map(p => p.rssi).sort((a, b) => a - b);
+      const got = ok.filter(p => readingFromAdv(p.dec)).length;
+      n++; valid += ok.length;
+      sensorAdd(pk, startMs);
+      // the tag replays about every 105 ms: ~28.6 packets per 3 s window
+      $("tempStats").textContent = `Capture ${n}: ${pk.length} packets from the tag, ${ok.length} with a valid CRC ` +
+        `(about ${Math.round(100 * ok.length / (TEMP.ms / 105))} % of those sent), ${got} with a reading` +
+        (rs.length ? `, median ${rs[rs.length >> 1]} dBm` : "") + ` · ${valid} valid in total`;
+      status(ok.length ? `Temperature: ${got} readings this window` : "No valid packets from the tag in this window: is the carrier on?", ok.length ? "ok" : "warn");
+    } catch (e) { status(e.message, "err"); break; }
+  }
+  TEMP.live = false; S.busyRadio = false; updateConn();
+  $("btnTemp").textContent = "Start"; $("btnTemp").classList.remove("running");
+}
+$("btnTemp").onclick = toggleTemp;
+$("btnDxTempClear").onclick = () => { SENS.hist = []; sensorRender(); };
+$("btnDxTempCsv").onclick = () => {
+  const lines = ["time_iso,reading_c,rssi_dbm,name,address"];
+  for (const x of SENS.hist) lines.push([new Date(x.t).toISOString(), x.v, x.rssi, `"${x.name}"`, x.addr].join(","));
+  download(`tag_readings_${stamp()}.csv`, lines.join("\n") + "\n");
+};
+window.addEventListener("resize", () => sensorRender());
+$("btnDxRef").onclick = async () => {
+  stopOthers(); S.busyRadio = true; emitBusy = true; updateConn();
+  try {
+    await busy("Self-test: reference advertisements through the decoder…", async () => {
+      await quiet();
+      await dev.emitter.cmd("ref_adv 10 50 0 BENCH-REF", 8000);
+      $("dxCh").value = 37; $("dxFilter").value = "BENCH-REF"; $("dxOkOnly").checked = false;
+      const pk = await dxCapture(37, 3000);
+      await dev.emitter.cmd("ref_adv stop");
+      const ref = pk.filter(p => p.dec.name === "BENCH-REF"), good = ref.filter(p => p.dec.crcOk);
+      const okAll = ref.length >= 20 && good.length === ref.length;
+      DX.note = `<div class="callout ${okAll ? "good" : "bad"}">Self-test: ${ref.length} reference packets decoded, ${good.length} with a valid CRC (about 55 sent in the window).</div>`;
+      if (good.length) $("dxExp").value = toHex(good[0].dec.pdu);
+      dxRender();
+    });
+    status("Decoder self-test complete, emitter off", "ok");
+  } catch (e) { status(e.message, "err"); try { await quiet(); } catch (x) {} }
+  S.busyRadio = false; emitBusy = false; updateConn(); pollEmitter();
+};
+$("btnDxCsv").onclick = () => {
+  const lines = ["n,t_ms,rssi_dbm,crc_ok,type,address,name,pdu_hex,crc_rx_hex,crc_calc_hex,raw_onair_hex"];
+  DX.pkts.forEach((p, i) => lines.push([i + 1, (p.t / 1000).toFixed(3), p.rssi, p.dec.crcOk ? 1 : 0, p.dec.typeName, p.dec.addr,
+    `"${p.dec.name}"`, toHex(p.dec.pdu), toHex(p.dec.crcRx), toHex(p.dec.crcCalc), toHex(p.raw)].join(",")));
+  download(`ble_capture_ch${DX.ch}_${stamp()}.csv`, lines.join("\n") + "\n");
+};
+
+/* ---------- bench check (same checks as tools/bench_check.py) ---------- */
+let checkRows = [];
+function checkRow(name, ok, detail) {
+  const v = ok === null ? "INFO" : ok ? "PASS" : "FAIL";
+  checkRows.push([v, name, detail]);
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td class="chk-${v}">${v}</td><td>${name}</td><td style="text-align:left">${detail}</td>`;
+  $("chkTable").querySelector("tbody").appendChild(tr);
+}
+$("btnCheck").onclick = async () => {
+  stopOthers(); S.busyRadio = true; emitBusy = true; updateConn();
+  checkRows = []; $("chkTable").querySelector("tbody").innerHTML = ""; $("btnCheckCopy").disabled = true;
+  const quick = $("chkQuick").checked, total = quick ? 7 : 8;
+  let step = 0; const bar = () => { $("chkBar").style.width = `${(++step / total) * 100}%`; };
+  $("chkBar").style.width = "0";
+  const E = dev.emitter, SC = dev.scanner, emit = S.emitMHz, tgt = S.targetMHz, ech = emit - 2400, tch = tgt - 2400;
+  const R = regs(), pw = (E.info && E.info.powers) || NRF53_POWERS, P0 = pw.includes(3) ? 3 : pw[0];
+  const reg = async a => parseReg(await E.cmd(`devmem 0x${a.toString(16)}`, 3000));
+  const avgSweep = async () => (await sweep(2000, 4, 0, 80)).avg;
+  busyCount++; status("Bench check running");
+  try {
+    const bd = d => d.info && d.info.board ? ` (${d.info.board.split("/")[0]})` : "";
+    checkRow("Firmware", true, `scanner ${SC.fw}${bd(SC)}, emitter ${E.fw}${bd(E)}`);
+    if (ech < 0 || ech > 80) throw new Error(`carrier frequency ${emit} MHz is outside 2400–2480`);
+    await carrierOn(P0, emit);
+    const st = await reg(R.STATE), fr = await reg(R.FREQ);
+    checkRow("Emitter carrier registers", st === 10 && 2400 + (fr & 0x7F) === emit, `STATE=${st} (10 = carrier), FREQUENCY=${2400 + (fr & 0x7F)} MHz`); bar();
+
+    const offs = [], ons = [];
+    for (let i = 0; i < 3; i++) { await quiet(); offs.push(await avgSweep()); await carrierOn(P0, emit); ons.push(await avgSweep()); }
+    await quiet();
+    const offM = meanArr(offs), onM = meanArr(ons), rise = onM.map((v, c) => v - offM[c]);
+    S.abOn = onM; S.abOff = offM; redraw();
+    checkRow("Scanner sees the carrier", rise[ech] > 30, `${emit} MHz rises ${rise[ech] >= 0 ? "+" : ""}${rise[ech].toFixed(1)} dB (on ${onM[ech].toFixed(1)} dBm)`);
+    // Width relative to the carrier itself, so the result doesn't depend on the room's noise floor
+    const skirt = Math.max(...[ech - 4, ech + 4].filter(c => c >= 0 && c <= 80).map(c => onM[c]));
+    const sep = onM[ech] - skirt;
+    checkRow("Carrier is narrow", sep >= 40, `4 MHz away: ${sep.toFixed(1)} dB below the carrier (${skirt.toFixed(1)} dBm)`);
+    const sp = spurScan(onM, offM, ech);
+    checkRow("No spurious within ±10 MHz", sp.worst < 6,
+      `largest excess ${sp.worst >= 0 ? "+" : ""}${sp.worst.toFixed(1)} dB at ${2400 + sp.wc} MHz over a uniform ${sp.lift.toFixed(1)} dB rise`);
+    S.lastFloor = onM[tch]; calc();
+    checkRow(`Floor at ${tgt} MHz with carrier on`, null, `${onM[tch].toFixed(1)} dBm (off ${offM[tch].toFixed(1)} dBm)`); bar(); bar();
+
+    if (!quick) {
+      const steps = [pw[0], 0, -4, -8, -12, -16, -20, -40].filter((d, i, a) => pw.includes(d) && a.indexOf(d) === i), got = [];
+      for (const d of steps) { await carrierOn(d, emit); got.push(parseWatch(await SC.cmd(`watch ${ech} 400`, 6000)).avg); }
+      await quiet();
+      const errs = got.map((gv, i) => gv - (got[0] + steps[i] - steps[0]));
+      const worst = errs.reduce((a, b) => Math.abs(b) > Math.abs(a) ? b : a, 0);
+      checkRow("Scanner RSSI linearity", Math.max(...errs.map(Math.abs)) <= 3,
+        `${got[0]} to ${got[got.length - 1]} dBm for ${steps[0] > 0 ? "+" : ""}${steps[0]} to ${steps[steps.length - 1]} dBm set; worst error ${worst >= 0 ? "+" : ""}${worst} dB`); bar();
+    }
+
+    const ref = parseRef(await E.cmd("ref_adv 12 50 0 BENCH-REF", 8000)), expect = ref.airtime + RAMP_US;
+    const on = await runBurst(2402, 5000,   // reference adverts are always on 2402
+      "abs", -45, expect, 16);
+    await E.cmd("ref_adv stop");
+    const off = await runBurst(2402, 3000, "abs", -45, expect, 16);
+    const found = on.match.count - off.match.count * 5 / 3, sent = 5000 / 55;
+    const lens = on.list.filter(b => Math.abs(b.len - expect) <= 16).map(b => b.len).sort((a, b) => a - b);
+    checkRow("Packet detector finds reference adverts", found >= 0.5 * sent,
+      `${found.toFixed(0)} extra matches vs ~${sent.toFixed(0)} sent; measured length ${lens.length ? lens[lens.length >> 1] : "–"} µs for ${ref.airtime} µs air time`); bar();
+    await quiet();
+
+    if (hasFeature("scanner", "rx")) {
+      await E.cmd("ref_adv 10 50 0 BENCH-REF", 8000);
+      const r = await runRx(37, 3000, "BENCH-REF");
+      await quiet();
+      const decs = r.pkts.map(p => decodeAdv(p.raw, 37)), good = decs.filter(d => d.crcOk && d.name === "BENCH-REF");
+      checkRow("Packet decoder: reference adverts", decs.length >= 20 && good.length === decs.length,
+        `${good.length} of ${decs.length} captured packets decoded with a valid CRC (~55 sent; ${r.seen ?? "?"} packets on air)`);
+    }
+    const ls = parseLogStatus(await SC.cmd("log_status", 3000));
+    checkRow("Scanner flash log", !!ls, ls ? `${ls.used}/${ls.cap} records, ${ls.rec ? "recording" : "stopped"}` : "no reply"); bar();
+    const fails = checkRows.filter(r => r[0] === "FAIL").length;
+    status(`Bench check: ${checkRows.length - fails}/${checkRows.length} passed`, fails ? "warn" : "ok");
+  } catch (e) {
+    checkRow("Bench check stopped", false, e.message); status(e.message, "err");
+  }
+  try { await quiet(); } catch (x) {}
+  busyCount--; $("status").classList.toggle("busy", busyCount > 0);
+  S.busyRadio = false; emitBusy = false; $("btnCheckCopy").disabled = !checkRows.length; updateConn(); pollEmitter();
+};
+$("btnCheckCopy").onclick = async () => {
+  const md = "| Result | Check | Detail |\n|---|---|---|\n" + checkRows.map(r => `| ${r.join(" | ")} |`).join("\n") + "\n";
+  try { await navigator.clipboard.writeText(md); status("Copied", "ok"); }
+  catch (e) { download(`bench_check_${stamp()}.md`, md, "text/markdown"); status("Clipboard unavailable; report saved as file", "warn"); }
+};
+
+/* ---------- raw console ---------- */
+async function raw(role) {
+  const t = $("rawCmd").value; if (!dev[role]) return;
+  try { await dev[role].cmd(t, 15000); } catch (e) { status(e.message, "err"); }
+}
+$("btnRawScan").onclick = () => raw("scanner");
+$("btnRawEmit").onclick = () => raw("emitter");
+$("rawCmd").addEventListener("keydown", e => { if (e.key === "Enter") raw(dev.scanner ? "scanner" : "emitter"); });
+
+/* ---------- project calculator ---------- */
+const CALC = ["pTarget", "pSub", "pSide", "pClk", "pName", "lbPtx", "lbD1", "lbD2", "lbGtx", "lbGtag", "lbGrx", "lbSw", "lbExtra", "lbSens"];
+function calc() {
+  const p = { target: num("pTarget"), sub: num("pSub"), side: num("pSide"), clk: num("pClk"), name: $("pName").value };
+  const r = projectCalc(p);
+  S.calc = { target: p.target, emitMHz: r.emitMHz, imageMHz: r.imageMHz };
+  const kv = (k, v) => `<div>${k}</div><div>${v}</div>`;
+  $("pOut").innerHTML =
+    kv("Emitter frequency", `<b>${r.emitMHz} MHz</b>`) +
+    kv("radio_test start_channel", Number.isInteger(r.ch) && r.ch >= 0 && r.ch <= 80 ? r.ch : "out of range") +
+    kv("Unused copy at", `${r.imageMHz} MHz`) +
+    kv("Ticks per subcarrier cycle", Number.isInteger(r.ticks) ? r.ticks : r.ticks.toFixed(2)) +
+    kv("Phase step", `${r.phaseDeg.toFixed(1)}°`) +
+    kv("AdvData / packet", `${r.advData} B / ${r.pktBytes} B`) +
+    kv("Air time", `${r.airUs} µs`) +
+    kv("Pattern size", `${Math.round(r.patBytes)} B`);
+  $("pWarn").innerHTML = r.warns.map(([k, t]) => `<div class="callout ${k === "bad" ? "err" : "warn"}">${t}</div>`).join("");
+  const lb = linkBudget({ fMHz: p.target, ptx: num("lbPtx"), gtx: num("lbGtx"), gtag: num("lbGtag"), grx: num("lbGrx"),
+    sw: num("lbSw"), extra: num("lbExtra"), sens: num("lbSens"), d1: Math.max(0.01, num("lbD1")), d2: Math.max(0.01, num("lbD2")) });
+  let extra = "";
+  if (S.lastFloor !== undefined) {
+    const over = lb.prx - S.lastFloor;
+    extra = kv("Above measured floor (A/B)", `<span class="${over > 0 ? "good" : "bad"}">${over >= 0 ? "+" : ""}${over.toFixed(1)} dB</span>`);
+  }
+  $("lbOut").innerHTML = kv("Path loss, emitter to tag", `${lb.f1.toFixed(1)} dB`) + kv("Path loss, tag to receiver", `${lb.f2.toFixed(1)} dB`) +
+    kv("Sideband at receiver", `<b>${lb.prx.toFixed(1)} dBm</b>`) +
+    kv("Margin over sensitivity", `<b class="${lb.margin > 0 ? "good" : "bad"}">${lb.margin >= 0 ? "+" : ""}${lb.margin.toFixed(1)} dB</b>`) + extra;
+  const o = {}; for (const id of CALC) o[id] = $(id).value; store.set("calc", o);
+  redraw();
+}
+for (const id of CALC) $(id).addEventListener("input", calc);
+$("btnApply").onclick = () => {
+  const c = S.calc;
+  if (!c || c.emitMHz < 2400 || c.emitMHz > 2480) { status("Carrier frequency out of range", "err"); return; }
+  $("eF").value = c.emitMHz; store.set("eF", c.emitMHz); S.emitMHz = c.emitMHz;
+  $("obsF").value = c.target; store.set("obsF", c.target); S.targetMHz = c.target;
+  redraw(); status(`Carrier ${c.emitMHz} MHz, observe ${c.target} MHz`, "ok");
+};
+$("calcMarks").addEventListener("change", () => { store.set("calcMarks", $("calcMarks").checked); redraw(); });
+
+/* ---------- keyboard, theme, help ---------- */
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === " " && e.target.matches("button, summary")) return;   // let Space press the focused button
+  if (k === " ") { e.preventDefault(); toggleRun(); }
+  else if (k === "s") single();
+  else if (k === "b") $("btnBase").click();
+  else if (k === "h") $("btnHold").click();
+  else if ("1234567".includes(k) && k !== "") showTab(["spectrum", "ab", "monitor", "packets", "decode", "log", "check"][+k - 1]);
+});
+$("btnTheme").onclick = () => {
+  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+  const cur = document.documentElement.dataset.theme || (dark ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next; store.set("theme", next); redraw();
+};
+$("btnHelp").onclick = () => $("help").showModal();
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+
+/* ---------- demo: recorded bench data, no hardware ---------- */
+async function loadDemo() {
+  try {
+    const d = await (await fetch("demo/bench.json")).json();
+    const recs = d.records, e = S.emitMHz - 2400;
+    const on = recs.filter(r => r.avg[e] > -70), off = recs.filter(r => r.avg[e] <= -70);
+    S.wf = recs.map(r => r.avg);
+    S.hold = recs[0].peak.map((_, c) => Math.max(...recs.map(r => r.peak[c])));
+    const last = on[on.length - 1];
+    S.peak = last.peak.slice(); S.avg = last.avg.slice(); S.sweeps = recs.length;
+    S.base = meanArr(off.map(r => r.avg));
+    S.abOn = meanArr(on.map(r => r.avg)); S.abOff = S.base.slice();
+    showAB();
+    $("abProgress").textContent = `Recorded: ${on.length} records carrier on, ${off.length} off`;
+    $("pkMode").value = "abs"; $("pkThr").value = -40; $("pkMs").value = 5000; $("pkExp").value = 264; $("pkTol").value = 16;
+    showPk(parseBurst(d.burst));
+    if (d.rx) {
+      const r = parseRx(d.rx);
+      DX.ch = r.ch; DX.dropped = r.dropped; DX.seen = r.seen;
+      DX.pkts = r.pkts.map(p => ({ ...p, dec: decodeAdv(p.raw, r.ch) }));
+      const i = DX.pkts.findIndex(p => p.dec.name === "BENCH-REF" && p.dec.crcOk);
+      if (i >= 0) { $("dxExp").value = toHex(DX.pkts[i].dec.pdu); dxDetail(i); } else dxRender();
+    }
+    $("sweepMeta").textContent = `Recorded: ${recs.length} records over ${Math.round(recs[recs.length - 1].t - recs[0].t + 2)} s`;
+    $("eBadge").className = "badge on"; $("eState").textContent = "CARRIER ON"; $("eDetail").textContent = "2410 MHz  +3 dBm";
+    $("stScanner").textContent = "recorded data"; $("stEmitter").textContent = "recorded data";
+    $("start").hidden = true;
+    $("btnConnScanner").hidden = true; $("btnConnEmitter").hidden = true;
+    status(`Demo. ${d.source}`);
+    redraw();
+  } catch (err) { status("Demo data not found (serve the gui/ folder over HTTP)", "err"); }
+}
+
+/* ---------- startup ---------- */
+(function init() {
+  const th = store.get("theme", null); if (th) document.documentElement.dataset.theme = th;
+  const c = store.get("calc", {}); for (const id of CALC) if (c[id] !== undefined) $(id).value = c[id];
+  const r = store.get("range", null); if (r) { $("fFrom").value = r[0]; $("fTo").value = r[1]; }
+  $("yAuto").checked = store.get("yAuto", false);
+  for (const id of ["eF", "ePower"]) { const v = store.get(id, null); if (v !== null) $(id).value = v; }
+  if ($("ePower").value === "") $("ePower").value = 3;   // older builds stored "pos3dBm"
+  const of = store.get("obsF", null); if (of !== null) $("obsF").value = of;
+  $("dxExp").value = store.get("dxExp", "");
+  $("occOn").checked = store.get("occOn", false); $("occThr").value = store.get("occThr", -75);
+  $("calcMarks").checked = store.get("calcMarks", false);
+  S.emitMHz = clamp(num("eF"), 2400, 2480); S.targetMHz = clamp(num("obsF"), 2400, 2480);
+  setPreset(preset);
+  setEMode(store.get("emode", "carrier"));
+  try { selfTest(); } catch (e) { status(e.message, "err"); }
+  if (!("serial" in navigator)) {
+    $("browserNote").innerHTML = `<span class="bad">This browser lacks Web Serial; use Chrome, Edge or Brave.</span>`;
+    status("Web Serial unavailable: use Chrome, Edge or Brave", "err");
+  }
+  const params = new URLSearchParams(location.search);
+  if (params.get("theme")) document.documentElement.dataset.theme = params.get("theme");
+  updateConn(); calc(); showTab(params.get("tab") || store.get("tab", "spectrum"));
+  if (params.get("overlay")) {
+    for (const k of params.get("overlay").split(",")) if (k in S.overlays) S.overlays[k] = true;
+    document.querySelectorAll("#overlays button").forEach(btn => btn.setAttribute("aria-pressed", S.overlays[btn.dataset.o] ? "true" : "false"));
+  }
+  if (params.has("demo")) { loadDemo(); return; }
+  if ("serial" in navigator) {
+    navigator.serial.getPorts().then(async ports => {
+      for (const p of ports) await attach(p, true);
+      if (dev.scanner || dev.emitter) status(`Reconnected: ${["scanner", "emitter"].filter(r => dev[r]).join(", ")}`, "ok");
+    });
+    navigator.serial.addEventListener("disconnect", () => setTimeout(updateConn, 100));
+  }
+})();
+
+} // browser-only
+if (typeof module !== "undefined") module.exports = { parseReading, readingFromAdv, advSegments, rxFilterArg, dxFilterMatch, bleWhiten, bleCrc24, decodeAdv, advDiff, parseAd, parseRx, fromHex, toHex, spurScan, radioRegs, channelPlan, parseInfo, parseCfg, parseStatus, parseRef, parseBurst, stripAnsi, replyComplete, roleFromPrompt, parseScan, parseWatch, parseReg,
+  parseLogStatus, parseDump, analyseLog, abVerdict, projectCalc, linkBudget, selfTest };
+</script>
+</body>
+</html>
