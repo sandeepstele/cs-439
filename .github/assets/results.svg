@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="200" viewBox="0 0 1280 200" role="img" aria-label="Results: 514 bit-exact packets with zero in every control; up to 84 percent delivered; 49 times less energy per bit; Source at 15 cm, Listener 10 to 20 cm">
+  <defs>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#161b22"/>
+      <stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <g font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <g>
+      <rect x="1" y="1" width="302" height="198" rx="16" fill="url(#card)" stroke="#30363d"/>
+      <text x="28" y="82" fill="#58a6ff" font-size="50" font-weight="700">514</text>
+      <text x="28" y="122" fill="#f0f6fc" font-size="18" font-weight="600">bit-exact packets</text>
+      <text x="28" y="152" fill="#8b949e" font-size="14">12 runs on the first day</text>
+      <text x="28" y="174" fill="#8b949e" font-size="14">0 in every control</text>
+    </g>
+    <g transform="translate(325 0)">
+      <rect x="1" y="1" width="302" height="198" rx="16" fill="url(#card)" stroke="#30363d"/>
+      <text x="28" y="82" fill="#3fb950" font-size="50" font-weight="700">84 %</text>
+      <text x="28" y="122" fill="#f0f6fc" font-size="18" font-weight="600">best delivery</text>
+      <text x="28" y="152" fill="#8b949e" font-size="14">193 valid of about 229 sent</text>
+      <text x="28" y="174" fill="#8b949e" font-size="14">CRC-checked, as a phone does</text>
+    </g>
+    <g transform="translate(650 0)">
+      <rect x="1" y="1" width="302" height="198" rx="16" fill="url(#card)" stroke="#30363d"/>
+      <text x="28" y="82" fill="#d29922" font-size="50" font-weight="700">49×</text>
+      <text x="28" y="122" fill="#f0f6fc" font-size="18" font-weight="600">less energy per bit</text>
+      <text x="28" y="152" fill="#8b949e" font-size="14">vs the same ESP32-C6 radio</text>
+      <text x="28" y="174" fill="#8b949e" font-size="14">Source's power not counted</text>
+    </g>
+    <g transform="translate(975 0)">
+      <rect x="1" y="1" width="302" height="198" rx="16" fill="url(#card)" stroke="#30363d"/>
+      <text x="28" y="82" fill="#bc8cff" font-size="50" font-weight="700">15 cm</text>
+      <text x="28" y="122" fill="#f0f6fc" font-size="18" font-weight="600">Source to Tag</text>
+      <text x="28" y="152" fill="#8b949e" font-size="14">Listener worked at 10–20 cm</text>
+      <text x="28" y="174" fill="#8b949e" font-size="14">coarse test, 3 distances</text>
+    </g>
+  </g>
+</svg>

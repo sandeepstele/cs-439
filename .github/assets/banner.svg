@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="Bluetooth Without a Radio: a BLE backscatter tag">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#161b22"/>
+    </linearGradient>
+    <linearGradient id="band" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#58a6ff" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#58a6ff" stop-opacity="0.04"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#21262d" stroke-width="1"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#8b949e"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="360" rx="18" fill="url(#bg)"/>
+  <rect width="1280" height="360" rx="18" fill="url(#grid)" opacity="0.6"/>
+  <rect x="0.5" y="0.5" width="1279" height="359" rx="18" fill="none" stroke="#30363d"/>
+
+  <g font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+    <text x="64" y="88" fill="#8b949e" font-size="15" font-weight="600" letter-spacing="3">CS 439 · WIRELESS NETWORKING</text>
+    <text x="62" y="152" fill="#f0f6fc" font-size="52" font-weight="700">Bluetooth Without a Radio</text>
+    <text x="64" y="196" fill="#c9d1d9" font-size="21">A BLE backscatter tag that a phone lists by name,</text>
+    <text x="64" y="226" fill="#c9d1d9" font-size="21">while the tag's own radio stays off.</text>
+
+    <g font-size="14" font-weight="600">
+      <rect x="64" y="262" width="206" height="36" rx="18" fill="#21262d" stroke="#30363d"/>
+      <text x="167" y="285" fill="#c9d1d9" text-anchor="middle">Source · 2410 MHz tone</text>
+      <rect x="282" y="262" width="206" height="36" rx="18" fill="#21262d" stroke="#30363d"/>
+      <text x="385" y="285" fill="#c9d1d9" text-anchor="middle">Tag · switches at 8 MHz</text>
+      <rect x="500" y="262" width="236" height="36" rx="18" fill="#0c2d6b" stroke="#1f6feb"/>
+      <text x="618" y="285" fill="#79c0ff" text-anchor="middle">Listener · BLE on 2402 MHz</text>
+    </g>
+
+    <!-- spectrum -->
+    <rect x="920" y="120" width="40" height="180" fill="url(#band)"/>
+    <line x1="940" y1="186" x2="940" y2="300" stroke="#58a6ff" stroke-width="8" stroke-linecap="round"/>
+    <line x1="1060" y1="96" x2="1060" y2="300" stroke="#c9d1d9" stroke-width="8" stroke-linecap="round"/>
+    <line x1="1180" y1="186" x2="1180" y2="300" stroke="#8b949e" stroke-width="3" stroke-dasharray="6 6"/>
+    <line x1="1050" y1="236" x2="952" y2="236" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)"/>
+    <line x1="1070" y1="236" x2="1168" y2="236" stroke="#8b949e" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="1000" y="226" fill="#c9d1d9" font-size="14" text-anchor="middle">8 MHz</text>
+    <text x="1120" y="226" fill="#8b949e" font-size="14" text-anchor="middle">8 MHz</text>
+    <line x1="880" y1="300" x2="1232" y2="300" stroke="#c9d1d9" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="940" y="172" fill="#58a6ff" font-size="15" font-weight="700" text-anchor="middle">BLE ch 37</text>
+    <text x="1060" y="82" fill="#f0f6fc" font-size="15" font-weight="700" text-anchor="middle">Source tone</text>
+    <text x="1180" y="172" fill="#8b949e" font-size="15" text-anchor="middle">mirror</text>
+    <g fill="#8b949e" font-size="14" text-anchor="middle">
+      <text x="940" y="324">2402</text>
+      <text x="1060" y="324">2410</text>
+      <text x="1180" y="324">2418</text>
+      <text x="1232" y="324">MHz</text>
+    </g>
+  </g>
+</svg>

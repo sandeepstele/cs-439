@@ -1,0 +1,48 @@
+# Code-only repository: everything is ignored unless it is allowed below.
+*
+!*/
+
+# source code and build configuration
+!*.py
+!*.c
+!*.h
+!*.ino
+!*.mjs
+!*.cmake
+!*.conf
+!*.overlay
+!CMakeLists.txt
+!Kconfig
+!requirements*.txt
+!.gitignore
+!README.md
+!gui/index.html
+
+# data the firmware, GUI and tests load at run time
+!tag/esp32/tag_pattern.bin
+!tag/esp32/tag_pattern.json
+!zeroscatter/pico/pattern.bin
+!zeroscatter/pico/pattern.json
+!zeroscatter/pico/profile_B/pattern.bin
+!zeroscatter/pico/profile_B/pattern.json
+!gui/demo/bench.json
+
+# README images
+!.github/assets/*
+
+# never: environments, build output, run logs, backups and document folders
+.venv/
+.cache/
+__pycache__/
+build/
+runs/
+backscatter-bench/
+book/
+checkpoint1/
+checkpoint2/
+code_walkthrough/
+final_report/
+slides/
+video_assets/
+firmware/
+.vscode/
